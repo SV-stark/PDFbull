@@ -123,6 +123,21 @@ pub struct SignatureInfo {
     pub revocation_status: Option<String>,
     /// Whether the byte-range covering the signature is intact
     pub byte_range_intact: bool,
+    /// CMS `/SubFilter` (e.g. `adbe.pkcs7.detached` or `ETSI.CAdES.detached`)
+    #[serde(default)]
+    pub sub_filter: Option<String>,
+    /// Whether the CMS carries an RFC 3161 timestamp token
+    #[serde(default)]
+    pub has_timestamp: bool,
+    /// Whether the document carries a `/DSS` (Document Security Store) for LTV
+    #[serde(default)]
+    pub has_dss: bool,
+    /// Number of certificates embedded in the CMS `certificates` set
+    #[serde(default)]
+    pub cert_count: usize,
+    /// Trailing bytes in the file after the signed `/ByteRange`
+    #[serde(default)]
+    pub bytes_after_signature: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

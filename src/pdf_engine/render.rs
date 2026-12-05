@@ -180,31 +180,65 @@ impl DocumentStore {
                 interp = interp.with_optional_content(oc);
             }
 
-            let display_list = interp.interpret(&content);
+            let debug_stats = tracing::enabled!(tracing::Level::DEBUG);
+            interp = interp.with_work_timing(debug_stats);
+            let (display_list, interp_stats) = interp.interpret_with_stats(&content);
 
             let mut renderer = CpuRenderer::new()
                 .with_fonts(&fonts)
                 .with_images(images)
-                .with_stage_timing(tracing::enabled!(tracing::Level::DEBUG));
+                .with_stage_timing(true);
             let rendered = renderer
                 .render_display_list(&display_list, options.scale)
                 .map_err(|e| PdfError::RenderFailed(e.to_string()))?;
-            if let Some(stats) = renderer.stage_stats() {
+            let interp_ms = interp_stats.total_ns / 1_000_000;
+            let raster_ms = renderer.stage_stats().map_or(0, |s| s.total_ns / 1_000_000);
+            if debug_stats {
                 tracing::debug!(
                     page = page_num,
-                    total_ms = stats.total_ns / 1_000_000,
-                    glyphs = stats.glyphs,
-                    glyph_ms = stats.glyph_ns() / 1_000_000,
-                    fills = stats.fills,
-                    fill_ms = stats.fill_ns / 1_000_000,
-                    strokes = stats.strokes,
-                    stroke_ms = stats.stroke_ns / 1_000_000,
-                    images = stats.images,
-                    image_ms = stats.image_ns / 1_000_000,
-                    masks = stats.soft_mask_planes,
-                    mask_ms = stats.soft_mask_ns / 1_000_000,
-                    "Page render stage diagnostics"
+                    interp_ms,
+                    operators = interp_stats.operators_executed,
+                    path_ms = interp_stats.path_ns / 1_000_000,
+                    paint_ms = interp_stats.paint_ns / 1_000_000,
+                    text_ms = interp_stats.text_ns / 1_000_000,
+                    image_ms = interp_stats.image_ns / 1_000_000,
+                    form_ms = interp_stats.form_ns / 1_000_000,
+                    shading_ms = interp_stats.shading_ns / 1_000_000,
+                    font_repairs = interp_stats.font_repairs,
+                    "Page interpret stage diagnostics"
                 );
+            }
+            if let Some(stats) = renderer.stage_stats() {
+                if debug_stats {
+                    tracing::debug!(
+                        page = page_num,
+                        total_ms = stats.total_ns / 1_000_000,
+                        glyphs = stats.glyphs,
+                        glyph_ms = stats.glyph_ns() / 1_000_000,
+                        fills = stats.fills,
+                        fill_ms = stats.fill_ns / 1_000_000,
+                        strokes = stats.strokes,
+                        stroke_ms = stats.stroke_ns / 1_000_000,
+                        images = stats.images,
+                        image_ms = stats.image_ns / 1_000_000,
+                        masks = stats.soft_mask_planes,
+                        mask_ms = stats.soft_mask_ns / 1_000_000,
+                        "Page render stage diagnostics"
+                    );
+                }
+                if !is_thumbnail && interp_ms + raster_ms > 100 {
+                    tracing::info!(
+                        "Slow page {} render ({} ms total: {} ms interpret / {} ops, {} ms raster: {} glyphs, {} fills, {} images)",
+                        page_num + 1,
+                        interp_ms + raster_ms,
+                        interp_ms,
+                        interp_stats.operators_executed,
+                        raster_ms,
+                        stats.glyphs,
+                        stats.fills,
+                        stats.images,
+                    );
+                }
             }
             if !is_thumbnail {
                 self.display_list_cache.retain(|e| {

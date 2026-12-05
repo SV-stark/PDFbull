@@ -5,6 +5,33 @@ All notable changes to the PDFbull project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **User `FontPack` Auto-Loading** (`src/pdf_engine/mod.rs`):
+  - Added `register_font_pack_file` and automatic startup scanning of `<config_dir>/fonts/` and `<exe_dir>/fonts/` for `.ttf`, `.otf`, `.ttc` (`FontPackFormat::Raw`), and `.zlib` (`FontPackFormat::Zlib`) font packs.
+- **Full Signature Metadata & PAdES Signing** (`src/models.rs`, `src/pdf_engine/security.rs`, `src/commands.rs`, `src/engine.rs`, `src/ui_gpui/dialogs.rs`, `src/ui_gpui/app_view/`):
+  - Surfaced `ByteRangeCoverage` (`byte_range_intact`, `bytes_after_signature`), embedded CRL `RevocationStatus`, `sub_filter`, `has_timestamp`, `has_dss`, and `cert_count` in `SignatureInfo` and Signature dialog cards.
+  - Added a `Format: PAdES` / `Format: PKCS#7` (`ETSI.CAdES.detached` vs. `adbe.pkcs7.detached`) toggle in `ActiveDialog::Signature` wired to `SignDocumentWithOptions`.
+- **Image Stamping (`zpdf_writer::StampImage`)** (`src/pdf_engine/annotations.rs`, `src/commands.rs`, `src/engine.rs`, `src/ui_gpui/ribbon.rs`, `src/ui_gpui/app_view/`):
+  - Added `DocumentStore::apply_image_stamp` (zero-reencode JPEG passthrough and PNG/WebP/BMP RGBA `/SMask` or RGB embedding), `PdfCommand::ApplyImageStamp`, `RibbonAction::ApplyImageStamp`, and an **Image Stamp** button in the Annotate ribbon.
+- **Tagged Blank Documents & Render Diagnostics** (`src/pdf_engine/ops.rs`, `src/pdf_engine/render.rs`):
+  - Updated `DocumentStore::create_blank_document` to emit `/StructTreeRoot` accessibility tags via `DocumentBuilder::add_tagged_text` + `TagSpec`.
+  - Wired `InterpretStats` (`interpret_with_stats` / `with_work_timing`) alongside `StageStats` in `render_page_internal`, logging stage breakdowns at `DEBUG` and slow-page summaries (`>100 ms`) at `INFO` for the Developer Log Drawer.
+- **Optional Embedded OCR & Cross-Platform / CI Improvements** (`Cargo.toml`, `src/ocr.rs`, `src/platform/unix.rs`, `.github/workflows/ci.yml`):
+  - Gated embedded ONNX OCR models behind the `embed-ocr-models` Cargo feature (enabled by default).
+  - Implemented `interprocess` single-instance forwarding and macOS/Linux dark-mode detection in `src/platform/unix.rs`.
+  - Added OCR model caching and a `check-linux` job to `.github/workflows/ci.yml`.
+
+### Changed
+- **Codebase Modularization & Build Hardening** (`src/pdf_engine/`, `src/ui_gpui/app_view/`, `build.rs`, `Cargo.toml`, `src/storage.rs`, `README.md`, `PDFbull.png`):
+  - Split `src/pdf_engine.rs` and `src/ui_gpui/app_view.rs` into focused submodules while preserving all public APIs.
+  - Added zero-dependency SHA-256 verification for ONNX model downloads in `build.rs`, enabled `undocumented_unsafe_blocks` and `dbg_macro` Clippy lints, and set `[profile.dev]` `debug = "line-tables-only"`.
+  - Replaced runtime `.expect()` calls in `src/storage.rs` and `src/ui_gpui/app_view/` with graceful fallbacks, losslessly optimized `PDFbull.png`, and synced `README.md` with `v0.22.0`.
+
+### Removed
+- **Legacy PDFium Artifacts**: Removed leftover `PDFiumConfig.cmake` and `args.gn`.
+
 ## [0.22.0] - 2026-11-26
 
 ### Added

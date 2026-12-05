@@ -476,6 +476,9 @@ impl PdfbullView {
             RibbonAction::About => {
                 self.dialogs.active = Some(ActiveDialog::About);
             }
+            RibbonAction::ApplyImageStamp => {
+                self.prompt_apply_image_stamp(cx);
+            }
         }
         cx.notify();
     }

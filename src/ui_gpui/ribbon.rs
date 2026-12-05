@@ -75,6 +75,7 @@ pub enum RibbonAction {
     ToggleMidnight,
     SelectTool(AnnotationTool),
     SelectColor([f32; 4]),
+    ApplyImageStamp,
     // Tools
     Merge,
     Split,
@@ -646,6 +647,16 @@ fn render_annotate_strip<V: 'static>(
                 .into_any_element(),
         );
     }
+    draw_btns.push(
+        Button::new("tool-image-stamp")
+            .label("Image Stamp")
+            .small()
+            .tooltip("Stamp a PNG/JPEG image or signature scan onto the current page")
+            .on_click(
+                cx.listener(move |v, _, w, cx| on_action(v, RibbonAction::ApplyImageStamp, w, cx)),
+            )
+            .into_any_element(),
+    );
 
     let edit_btns = vec![
         Button::new("btn-undo")

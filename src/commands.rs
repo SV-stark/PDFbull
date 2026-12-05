@@ -214,6 +214,7 @@ pub enum PdfCommand {
         cert_path: String,
         output_path: String,
         visible: bool,
+        pades: bool,
         reason: Option<String>,
         location: Option<String>,
         tsa_url: Option<String>,
@@ -228,6 +229,18 @@ pub enum PdfCommand {
         String,
         oneshot::Sender<PdfResult<String>>,
     ),
+    /// Overlay an image stamp (PNG/JPEG/WebP/BMP) onto a page using `zpdf_writer::StampImage`.
+    ApplyImageStamp {
+        doc_id: DocumentId,
+        page_num: usize,
+        image_path: String,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        output_path: String,
+        tx: oneshot::Sender<PdfResult<String>>,
+    },
     /// Feature 6: OCR text recognition for scanned pages.
     /// args: `doc_id`, `page_num` (0-based), `script`, tx
     OcrPage(
@@ -301,6 +314,7 @@ impl std::fmt::Debug for PdfCommand {
             Self::SignDocumentWithCert(..) => "SignDocumentWithCert",
             Self::SignDocumentWithOptions { .. } => "SignDocumentWithOptions",
             Self::ApplyStamp(..) => "ApplyStamp",
+            Self::ApplyImageStamp { .. } => "ApplyImageStamp",
             Self::OcrPage(..) => "OcrPage",
             Self::UpdateMetadata(..) => "UpdateMetadata",
             Self::ExtractPages(..) => "ExtractPages",

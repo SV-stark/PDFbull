@@ -1435,6 +1435,7 @@ impl PdfbullView {
             return;
         };
         let visible = self.dialogs.sig_visible;
+        let pades = self.dialogs.sig_pades;
         let tsa_url = self
             .dialogs
             .sig_tsa_input
@@ -1478,6 +1479,7 @@ impl PdfbullView {
                     cert_path,
                     output_path: out_path.clone(),
                     visible,
+                    pades,
                     reason: None,
                     location: None,
                     tsa_url,
@@ -1502,6 +1504,92 @@ impl PdfbullView {
                 }
                 Err(_) => {
                     let _ = this.update(cx, |v, cx| v.report_engine_unavailable("Signing", cx));
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn prompt_apply_image_stamp(&mut self, cx: &mut Context<Self>) {
+        let Some(doc_id) = self.active_doc_id else {
+            self.status_message = Some("Open a PDF first.".into());
+            return;
+        };
+        let page_num = self.viewport.current_page;
+        let cmd_tx = self.engine.cmd_tx.clone();
+        let wh = self.window_handle;
+        cx.spawn(async move |this, cx| {
+            let img_file = parent_file_dialog(
+                rfd::AsyncFileDialog::new().add_filter(
+                    "Image files (*.png, *.jpg, *.jpeg, *.webp, *.bmp)",
+                    &["png", "jpg", "jpeg", "webp", "bmp"],
+                ),
+                wh,
+                cx,
+            )
+            .pick_file()
+            .await;
+            let Some(img_file) = img_file else {
+                return;
+            };
+            let image_path = img_file.path().to_string_lossy().to_string();
+            let (width, height) = std::fs::read(img_file.path())
+                .ok()
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|img| {
+                    let (w, h) = (img.width().max(1) as f64, img.height().max(1) as f64);
+                    let target_w = w.min(180.0);
+                    let target_h = target_w * (h / w);
+                    (target_w, target_h)
+                })
+                .unwrap_or((144.0, 72.0));
+
+            let save_file = parent_file_dialog(
+                rfd::AsyncFileDialog::new()
+                    .add_filter("PDF files (*.pdf)", &["pdf"])
+                    .set_file_name("stamped.pdf"),
+                wh,
+                cx,
+            )
+            .save_file()
+            .await;
+            let Some(save_file) = save_file else {
+                return;
+            };
+            let out_path = save_file.path().to_string_lossy().to_string();
+
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if cmd_tx
+                .send(crate::commands::PdfCommand::ApplyImageStamp {
+                    doc_id,
+                    page_num,
+                    image_path,
+                    x: 48.0,
+                    y: 48.0,
+                    width,
+                    height,
+                    output_path: out_path.clone(),
+                    tx,
+                })
+                .await
+                .is_err()
+            {
+                let _ = this.update(cx, |v, cx| v.report_engine_unavailable("Image Stamp", cx));
+                return;
+            }
+            match rx.await {
+                Ok(Ok(_)) => {
+                    let _ = this.update(cx, |v, cx| {
+                        v.open_pdf_path(&out_path, None, cx);
+                        v.status_message = Some("Applied image stamp.".into());
+                        cx.notify();
+                    });
+                }
+                Ok(Err(e)) => {
+                    let _ = this.update(cx, |v, cx| v.report_engine_error("Image Stamp", &e, cx));
+                }
+                Err(_) => {
+                    let _ = this.update(cx, |v, cx| v.report_engine_unavailable("Image Stamp", cx));
                 }
             }
         })

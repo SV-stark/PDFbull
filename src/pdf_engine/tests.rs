@@ -911,3 +911,90 @@ fn test_inspect_pdf_geometry_zpdf() {
         assert!(height > 100.0);
     }
 }
+
+#[test]
+fn test_create_blank_document_is_tagged() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out_pdf = dir.path().join("blank_tagged.pdf");
+    let out_str = out_pdf.to_string_lossy().to_string();
+    DocumentStore::create_blank_document(&out_str).expect("create_blank_document");
+
+    let bytes = std::fs::read(&out_pdf).expect("read blank pdf");
+    let doc = PdfDocument::open(bytes).expect("open blank pdf");
+    assert_eq!(doc.page_count(), 1);
+    assert!(
+        doc.struct_tree().is_some(),
+        "blank document created with TagSpec should carry a /StructTreeRoot"
+    );
+}
+
+#[test]
+fn test_apply_image_stamp_png_and_jpeg() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let base_pdf = dir.path().join("base.pdf");
+    DocumentStore::create_blank_document(&base_pdf.to_string_lossy()).expect("create blank");
+
+    // 1. Create a small RGBA PNG with transparency
+    let png_path = dir.path().join("stamp.png");
+    let mut rgba = image::RgbaImage::new(4, 4);
+    for (x, y, px) in rgba.enumerate_pixels_mut() {
+        *px = image::Rgba([255, 0, 0, if (x + y) % 2 == 0 { 255 } else { 128 }]);
+    }
+    rgba.save(&png_path).expect("save png");
+
+    // 2. Create a small RGB JPEG
+    let jpg_path = dir.path().join("stamp.jpg");
+    let rgb = image::RgbImage::from_pixel(4, 4, image::Rgb([0, 128, 255]));
+    rgb.save(&jpg_path).expect("save jpg");
+
+    let mut store = DocumentStore::new(create_render_cache(16, 16));
+    let doc_id = DocumentId(1);
+    store
+        .load_document(&base_pdf.to_string_lossy(), None, doc_id)
+        .expect("load base");
+
+    let out_png_pdf = dir.path().join("stamped_png.pdf");
+    store
+        .apply_image_stamp(
+            doc_id,
+            0,
+            &png_path.to_string_lossy(),
+            40.0,
+            40.0,
+            100.0,
+            100.0,
+            &out_png_pdf.to_string_lossy(),
+        )
+        .expect("apply png stamp");
+    let png_doc = PdfDocument::open(std::fs::read(&out_png_pdf).expect("read png pdf"))
+        .expect("reopen png stamped pdf");
+    assert_eq!(png_doc.page_count(), 1);
+
+    let out_jpg_pdf = dir.path().join("stamped_jpg.pdf");
+    store
+        .apply_image_stamp(
+            doc_id,
+            0,
+            &jpg_path.to_string_lossy(),
+            40.0,
+            40.0,
+            100.0,
+            100.0,
+            &out_jpg_pdf.to_string_lossy(),
+        )
+        .expect("apply jpg stamp");
+    let jpg_doc = PdfDocument::open(std::fs::read(&out_jpg_pdf).expect("read jpg pdf"))
+        .expect("reopen jpg stamped pdf");
+    assert_eq!(jpg_doc.page_count(), 1);
+}
+
+#[test]
+fn test_register_font_pack_file_rejects_invalid_and_missing() {
+    let err_ext = register_font_pack_file(std::path::Path::new("nonexistent.txt"), &["Alias"])
+        .expect_err("unsupported extension must error");
+    assert!(err_ext.to_string().contains("Unsupported font pack"));
+
+    let err_missing = register_font_pack_file(std::path::Path::new("nonexistent.ttf"), &["Alias"])
+        .expect_err("missing file must error");
+    assert!(err_missing.to_string().contains("Failed to stat"));
+}

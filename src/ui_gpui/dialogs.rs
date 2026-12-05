@@ -61,6 +61,7 @@ pub enum DialogAction {
     SetNoteContent(String),
     ToggleSecurityPerm(&'static str),
     ToggleSignatureVisible,
+    ToggleSignaturePades,
     SignDocument,
     // Settings & Preferences actions
     SetSettingsTheme(crate::models::AppTheme),
@@ -127,6 +128,7 @@ pub struct DialogsState {
     pub security_permissions: crate::models::EncryptionPermissions,
     pub sig_tsa_input: Option<Entity<InputState>>,
     pub sig_visible: bool,
+    pub sig_pades: bool,
     /// Editors for the Properties dialog's metadata fields, in the order
     /// `[title, author, subject, keywords, creator]`. `None` (or a `None`
     /// element) when built without a window — the dialog then shows the
@@ -258,6 +260,7 @@ impl DialogsState {
             security_permissions: crate::models::EncryptionPermissions::default(),
             sig_tsa_input: None,
             sig_visible: true,
+            sig_pades: false,
             settings: crate::storage::load_settings(),
             watermark_opacity_slider: None,
             cache_memory_input: None,
@@ -767,6 +770,19 @@ impl DialogsState {
                                     })),
                             )
                             .child(
+                                Button::new("sig-pades-toggle")
+                                    .label(if self.sig_pades {
+                                        "Format: PAdES"
+                                    } else {
+                                        "Format: PKCS#7"
+                                    })
+                                    .small()
+                                    .selected(self.sig_pades)
+                                    .on_click(cx.listener(move |v, _, w, cx| {
+                                        on_action(v, DialogAction::ToggleSignaturePades, w, cx)
+                                    })),
+                            )
+                            .child(
                                 Button::new("sig-sign-now")
                                     .label("Sign PDF…")
                                     .small()
@@ -933,7 +949,30 @@ impl DialogsState {
                                     ))
                                     .when_some(sig.trust_status.clone(), |el, status| {
                                         el.child(format!("• Certificate Chain: {}", status))
-                                    }),
+                                    })
+                                    .child(format!(
+                                        "• Coverage: {}",
+                                        if sig.byte_range_intact {
+                                            "Full document".to_string()
+                                        } else {
+                                            format!(
+                                                "Partial ({} trailing bytes after signature)",
+                                                sig.bytes_after_signature
+                                            )
+                                        }
+                                    ))
+                                    .when_some(sig.revocation_status.clone(), |el, rev| {
+                                        el.child(format!("• Revocation (Embedded CRL): {}", rev))
+                                    })
+                                    .when_some(sig.sub_filter.clone(), |el, sf| {
+                                        el.child(format!("• SubFilter: {}", sf))
+                                    })
+                                    .child(format!(
+                                        "• Timestamp: {} | DSS/LTV: {} | Embedded Certs: {}",
+                                        if sig.has_timestamp { "Present" } else { "None" },
+                                        if sig.has_dss { "Present" } else { "None" },
+                                        sig.cert_count
+                                    )),
                             );
 
                         cards.push(card);

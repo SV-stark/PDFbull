@@ -937,6 +937,7 @@ pub fn spawn_engine_thread(cache_size: u64, max_memory_mb: u64) -> EngineState {
                             cert_path,
                             output_path,
                             visible,
+                            pades,
                             reason,
                             location,
                             tsa_url,
@@ -951,6 +952,7 @@ pub fn spawn_engine_thread(cache_size: u64, max_memory_mb: u64) -> EngineState {
                                         &cert_path,
                                         &output_path,
                                         visible,
+                                        pades,
                                         reason.as_deref(),
                                         location.as_deref(),
                                         tsa_url.as_deref(),
@@ -963,6 +965,33 @@ pub fn spawn_engine_thread(cache_size: u64, max_memory_mb: u64) -> EngineState {
                             let store_ref = std::panic::AssertUnwindSafe(&store);
                             let res = catch_worker_panic("apply_stamp", move || {
                                 store_ref.apply_stamp(doc_id, page_num, &label, &output_path)
+                            });
+                            let _ = tx.send(res);
+                        }
+                        PdfCommand::ApplyImageStamp {
+                            doc_id,
+                            page_num,
+                            image_path,
+                            x,
+                            y,
+                            width,
+                            height,
+                            output_path,
+                            tx,
+                        } => {
+                            reload_if_needed(&mut store, &paths, doc_id);
+                            let store_ref = std::panic::AssertUnwindSafe(&store);
+                            let res = catch_worker_panic("apply_image_stamp", move || {
+                                store_ref.apply_image_stamp(
+                                    doc_id,
+                                    page_num,
+                                    &image_path,
+                                    x,
+                                    y,
+                                    width,
+                                    height,
+                                    &output_path,
+                                )
                             });
                             let _ = tx.send(res);
                         }

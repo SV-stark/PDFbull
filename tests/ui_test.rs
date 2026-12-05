@@ -1477,6 +1477,11 @@ fn test_signature_trust_badges_and_evaluation() {
         cert_chain: vec!["Alice Corp Root".to_string()],
         revocation_status: None,
         byte_range_intact: true,
+        sub_filter: None,
+        has_timestamp: false,
+        has_dss: false,
+        cert_count: 1,
+        bytes_after_signature: 0,
     };
     assert_eq!(trusted_sig.badge_kind(), SignatureBadgeKind::TrustedRoot);
 
@@ -1494,6 +1499,11 @@ fn test_signature_trust_badges_and_evaluation() {
         cert_chain: Vec::new(),
         revocation_status: None,
         byte_range_intact: true,
+        sub_filter: None,
+        has_timestamp: false,
+        has_dss: false,
+        cert_count: 1,
+        bytes_after_signature: 0,
     };
     assert_eq!(
         untrusted_sig.badge_kind(),
@@ -1514,6 +1524,11 @@ fn test_signature_trust_badges_and_evaluation() {
         cert_chain: Vec::new(),
         revocation_status: None,
         byte_range_intact: false,
+        sub_filter: None,
+        has_timestamp: false,
+        has_dss: false,
+        cert_count: 0,
+        bytes_after_signature: 128,
     };
     assert_eq!(invalid_sig.badge_kind(), SignatureBadgeKind::Invalid);
 

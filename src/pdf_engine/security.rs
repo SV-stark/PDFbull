@@ -127,6 +127,11 @@ impl DocumentStore {
                     cert_chain,
                     revocation_status,
                     byte_range_intact,
+                    sub_filter: sig.sub_filter,
+                    has_timestamp: sig.has_timestamp,
+                    has_dss: sig.has_dss,
+                    cert_count: sig.cert_count,
+                    bytes_after_signature: sig.coverage.bytes_after_signature,
                 }
             })
             .collect()
@@ -504,7 +509,16 @@ impl DocumentStore {
         cert_path: &str,
         output_path: &str,
     ) -> PdfResult<String> {
-        self.sign_with_certificate_options(doc_id, cert_path, output_path, true, None, None, None)
+        self.sign_with_certificate_options(
+            doc_id,
+            cert_path,
+            output_path,
+            true,
+            false,
+            None,
+            None,
+            None,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -514,6 +528,7 @@ impl DocumentStore {
         cert_path: &str,
         output_path: &str,
         visible: bool,
+        pades: bool,
         reason: Option<&str>,
         location: Option<&str>,
         tsa_url: Option<&str>,
@@ -545,6 +560,11 @@ impl DocumentStore {
                     .unwrap_or("PDFbull Desktop Application")
                     .to_string(),
             ),
+            subfilter: if pades {
+                zpdf_writer::SubFilter::EtsiCAdESDetached
+            } else {
+                zpdf_writer::SubFilter::AdbePkcs7Detached
+            },
             appearance: if visible {
                 Some(AppearanceSpec::default())
             } else {

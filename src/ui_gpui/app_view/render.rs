@@ -619,6 +619,7 @@ impl Render for PdfbullView {
                         | DialogAction::SelectSecurityAlgorithm(_)
                         | DialogAction::ToggleSecurityPerm(_)
                         | DialogAction::ToggleSignatureVisible
+                        | DialogAction::ToggleSignaturePades
                         | DialogAction::SetSettingsTheme(_)
                         | DialogAction::SetSettingsZoom(_)
                         | DialogAction::SetSettingsQuality(_)
@@ -694,6 +695,9 @@ impl Render for PdfbullView {
                     }
                     DialogAction::ToggleSignatureVisible => {
                         this.dialogs.sig_visible = !this.dialogs.sig_visible;
+                    }
+                    DialogAction::ToggleSignaturePades => {
+                        this.dialogs.sig_pades = !this.dialogs.sig_pades;
                     }
                     DialogAction::SignDocument => {
                         this.prompt_sign_document(cx);

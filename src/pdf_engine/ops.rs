@@ -601,12 +601,13 @@ impl DocumentStore {
     }
 
     /// Create a brand-new blank PDF document from scratch and write it to `output_path`.
-    /// Uses `zpdf_writer::builder::DocumentBuilder` for A4 page layout with Helvetica placeholder text.
+    /// Uses `zpdf_writer::builder::DocumentBuilder` with `TagSpec` so the output
+    /// includes a valid `/StructTreeRoot` accessibility tag out of the box.
     pub fn create_blank_document(output_path: &str) -> PdfResult<String> {
         let mut builder = DocumentBuilder::new();
         let page = builder.add_page(595.0, 842.0); // A4 in points
         builder
-            .add_text(
+            .add_tagged_text(
                 page,
                 "New Document",
                 50.0,
@@ -614,13 +615,18 @@ impl DocumentStore {
                 "Helvetica",
                 24.0,
                 (0.0, 0.0, 0.0),
+                zpdf_writer::TagSpec {
+                    role: zpdf::StructRole::H1,
+                    alt: None,
+                    actual_text: None,
+                },
             )
             .map_err(|e| PdfError::IoError(e.to_string()))?;
         let pdf_bytes = builder
             .build()
             .map_err(|e| PdfError::IoError(e.to_string()))?;
         write_pdf_output(output_path, &pdf_bytes)?;
-        tracing::info!("Created blank document -> {}", output_path);
+        tracing::info!("Created blank tagged document -> {}", output_path);
         Ok(output_path.to_string())
     }
 

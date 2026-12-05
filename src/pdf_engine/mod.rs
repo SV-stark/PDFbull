@@ -206,6 +206,101 @@ pub fn read_document_bytes_shared(path: &str) -> PdfResult<Arc<[u8]>> {
     Ok(buf)
 }
 
+/// Register a font pack file (`.ttf`, `.otf`, `.ttc`, or `.zlib` compressed
+/// font pack) with the shared [`zpdf::FontProvider`].
+pub fn register_font_pack_file(path: &std::path::Path, aliases: &[&str]) -> PdfResult<()> {
+    register_font_pack_file_on(shared_font_provider().as_ref(), path, aliases)
+}
+
+fn register_font_pack_file_on(
+    provider: &zpdf::FontProvider,
+    path: &std::path::Path,
+    aliases: &[&str],
+) -> PdfResult<()> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let format = match ext.as_str() {
+        "zlib" => zpdf::FontPackFormat::Zlib,
+        "ttf" | "otf" | "ttc" => zpdf::FontPackFormat::Raw,
+        _ => {
+            return Err(PdfError::IoError(format!(
+                "Unsupported font pack extension '.{ext}' for '{}'",
+                path.display()
+            )));
+        }
+    };
+    let limits = zpdf::FontPackLimits::default();
+    let meta = std::fs::metadata(path)
+        .map_err(|e| PdfError::IoError(format!("Failed to stat '{}': {e}", path.display())))?;
+    if meta.len() > limits.max_encoded_bytes {
+        return Err(PdfError::IoError(format!(
+            "Font pack '{}' ({} bytes) exceeds limit ({} bytes)",
+            path.display(),
+            meta.len(),
+            limits.max_encoded_bytes
+        )));
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|e| PdfError::IoError(format!("Failed to read '{}': {e}", path.display())))?;
+    let pack =
+        Arc::new(zpdf::FontPack::new(bytes, format, limits).map_err(|e| {
+            PdfError::IoError(format!("Invalid font pack '{}': {e}", path.display()))
+        })?);
+    provider
+        .register_pack(pack, 0, aliases)
+        .map_err(|e| PdfError::IoError(format!("Failed to register '{}': {e}", path.display())))?;
+    Ok(())
+}
+
+fn load_user_font_packs(provider: &zpdf::FontProvider) {
+    let mut dirs = vec![crate::storage::get_config_dir().join("fonts")];
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        dirs.push(parent.join("fonts"));
+    }
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if !matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "zlib") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let alias = stem.strip_suffix(".font").unwrap_or(stem);
+            if alias.is_empty() {
+                continue;
+            }
+            match register_font_pack_file_on(provider, &path, &[alias]) {
+                Ok(()) => {
+                    tracing::info!(
+                        "Registered user font pack '{}' as '{alias}'",
+                        path.display()
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!("Skipping user font pack '{}': {e}", path.display());
+                }
+            }
+        }
+    }
+}
+
 /// The system-font provider every open document substitutes fonts from.
 ///
 /// It used to be created per document *per worker*, so each worker loaded its
@@ -214,10 +309,9 @@ pub fn read_document_bytes_shared(path: &str) -> PdfResult<Arc<[u8]>> {
 fn shared_font_provider() -> Arc<zpdf::FontProvider> {
     static PROVIDER: std::sync::LazyLock<Arc<zpdf::FontProvider>> =
         std::sync::LazyLock::new(|| {
-            Arc::new(zpdf::FontProvider::new(
-                true,
-                zpdf::FontProviderLimits::default(),
-            ))
+            let provider = zpdf::FontProvider::new(true, zpdf::FontProviderLimits::default());
+            load_user_font_packs(&provider);
+            Arc::new(provider)
         });
     PROVIDER.clone()
 }

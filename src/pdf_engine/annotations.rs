@@ -1304,4 +1304,88 @@ impl DocumentStore {
         );
         Ok(output_path.to_string())
     }
+
+    /// Overlay an image stamp (JPEG passthrough or PNG/WebP/BMP with optional `/SMask`
+    /// alpha) onto `page_num` (0-based) using [`zpdf_writer::StampImage`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_image_stamp(
+        &self,
+        doc_id: DocumentId,
+        page_num: usize,
+        image_path: &str,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        output_path: &str,
+    ) -> PdfResult<String> {
+        use zpdf_writer::stamp::{StampImage, jpeg_dimensions};
+
+        let path = self
+            .paths
+            .get(&doc_id)
+            .ok_or(PdfError::EngineError(EngineErrorKind::DocumentPathNotFound))?;
+        let doc_bytes = read_document_bytes_shared(path)?;
+        let img_bytes = read_input_capped(image_path)?;
+
+        let stamp_image = if let Some((w, h, components)) = jpeg_dimensions(&img_bytes) {
+            StampImage::Jpeg {
+                data: img_bytes,
+                width: w,
+                height: h,
+                components,
+            }
+        } else {
+            let dyn_img = image::load_from_memory(&img_bytes)
+                .map_err(|e| PdfError::IoError(format!("Unsupported image '{image_path}': {e}")))?;
+            let rgba = dyn_img.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            let raw = rgba.into_raw();
+            let (pixels, _) = raw.as_chunks::<4>();
+            let has_alpha = pixels.iter().any(|px| px[3] < 255);
+            if has_alpha {
+                StampImage::Rgba8 {
+                    width: w,
+                    height: h,
+                    pixels: raw,
+                }
+            } else {
+                let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+                for px in pixels {
+                    rgb.extend_from_slice(&px[..3]);
+                }
+                StampImage::Rgb8 {
+                    width: w,
+                    height: h,
+                    pixels: rgb,
+                }
+            }
+        };
+
+        let stamp = StampItem::Image {
+            image: stamp_image,
+            x,
+            y,
+            width,
+            height,
+        };
+        let pass = self.password_for_doc(doc_id);
+        let mut writer = IncrementalWriter::from_shared_with_password(doc_bytes, pass)
+            .map_err(|e| PdfError::IoError(e.to_string()))?;
+        writer
+            .stamp_page(page_num, &[stamp])
+            .map_err(|e| PdfError::IoError(e.to_string()))?;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        writer
+            .write(&mut buf)
+            .map_err(|e| PdfError::IoError(e.to_string()))?;
+        write_pdf_output(output_path, &buf.into_inner())?;
+        tracing::info!(
+            "Applied image stamp '{}' on page {} -> {}",
+            image_path,
+            page_num,
+            output_path
+        );
+        Ok(output_path.to_string())
+    }
 }
