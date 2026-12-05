@@ -1722,9 +1722,9 @@ fn test_search_and_the_text_layer_share_one_coordinate_space() {
     // rotated page. Everything overlay-ish must now live in unrotated model
     // space and be rotated at paint time.
     let src = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pdf_engine.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pdf_engine/text.rs"),
     )
-    .expect("pdf_engine.rs must be readable");
+    .expect("pdf_engine/text.rs must be readable");
 
     let start = src
         .find("pub fn search(&mut self")
@@ -1746,9 +1746,9 @@ fn test_search_and_the_text_layer_share_one_coordinate_space() {
     );
 
     let av = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui_gpui/app_view.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui_gpui/app_view/selection.rs"),
     )
-    .expect("app_view.rs must be readable");
+    .expect("app_view/selection.rs must be readable");
     let push = av
         .find("this.viewport.annotations.push(crate::models::Annotation {")
         .expect("the annotation commit site must exist");

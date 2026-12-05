@@ -120,6 +120,8 @@ fn main() {
         .any(|a| a == "--help" || a == "-h" || a == "--version" || a == "-V")
     {
         #[cfg(windows)]
+        // SAFETY: AttachConsole(ATTACH_PARENT_PROCESS) is a standard Win32 call
+        // with no pointer arguments; failure (e.g. GUI launch with no parent console) is ignored.
         unsafe {
             use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
             let _ = AttachConsole(ATTACH_PARENT_PROCESS);

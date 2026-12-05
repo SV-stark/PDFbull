@@ -132,6 +132,8 @@ pub fn report() -> String {
 pub fn emit() -> String {
     let text = report();
     #[cfg(windows)]
+    // SAFETY: AttachConsole(ATTACH_PARENT_PROCESS) is a standard Win32 call
+    // with no pointer arguments; failure when no parent console exists is ignored.
     unsafe {
         use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
         let _ = AttachConsole(ATTACH_PARENT_PROCESS);

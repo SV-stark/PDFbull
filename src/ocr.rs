@@ -25,7 +25,9 @@ pub struct OcrPageResult {
 }
 
 /// Embedded ONNX models parsed via `rten` in pure Rust.
+#[cfg(feature = "embed-ocr-models")]
 pub static EMBEDDED_DET_MODEL: &[u8] = include_bytes!(env!("PDFBULL_DET_MODEL"));
+#[cfg(feature = "embed-ocr-models")]
 pub static EMBEDDED_REC_MODEL: &[u8] = include_bytes!(env!("PDFBULL_REC_MODEL"));
 pub static EMBEDDED_DICT: &str = include_str!("../models/ppocrv6_dict.txt");
 
@@ -98,10 +100,16 @@ impl OcrScript {
         Self::resolve_model_dir().join(self.rec_model_filename())
     }
 
-    /// Check if models are available (always true because models are embedded in pure Rust,
-    /// with optional manual override from the models directory).
+    /// Check if models are available (always true when embedded, or checks disk paths otherwise).
     pub fn is_model_available(&self) -> bool {
-        true
+        #[cfg(feature = "embed-ocr-models")]
+        {
+            true
+        }
+        #[cfg(not(feature = "embed-ocr-models"))]
+        {
+            self.resolve_det_model_path().exists() && self.resolve_rec_model_path().exists()
+        }
     }
 }
 
@@ -116,18 +124,29 @@ pub fn load_detection_model() -> Result<rten::Model, String> {
         "text-detection.rten",
     ] {
         let path = model_dir.join(name);
-        if path.exists() {
-            // SAFETY: The model file is read-only during inference; fall back to
-            // `load_file` if memory-mapping is rejected by the filesystem.
-            if let Ok(m) =
-                unsafe { rten::Model::load_mmap(&path) }.or_else(|_| rten::Model::load_file(&path))
-            {
-                return Ok(m);
-            }
+        if path.exists()
+            && let Ok(m) =
+                // SAFETY: The model file is read-only during inference; fall back to
+                // `load_file` if memory-mapping is rejected by the filesystem.
+                unsafe { rten::Model::load_mmap(&path) }
+                    .or_else(|_| rten::Model::load_file(&path))
+        {
+            return Ok(m);
         }
     }
-    rten::Model::load_static_slice(EMBEDDED_DET_MODEL)
-        .map_err(|e| format!("Failed to load embedded detection model: {e}"))
+    #[cfg(feature = "embed-ocr-models")]
+    {
+        rten::Model::load_static_slice(EMBEDDED_DET_MODEL)
+            .map_err(|e| format!("Failed to load embedded detection model: {e}"))
+    }
+    #[cfg(not(feature = "embed-ocr-models"))]
+    {
+        Err(format!(
+            "No OCR detection model found in '{}' (embedded OCR models are disabled; \
+             place PP-OCRv6_small_det.onnx in that directory or enable the 'embed-ocr-models' feature)",
+            model_dir.display()
+        ))
+    }
 }
 
 /// Load the recognition model for a specific `OcrScript`, preferring a
@@ -137,6 +156,8 @@ pub fn load_recognition_model_for(script: OcrScript) -> Result<rten::Model, Stri
     let model_dir = OcrScript::resolve_model_dir();
     let script_path = model_dir.join(script.rec_model_filename());
     if script_path.exists()
+        // SAFETY: The model file is read-only during inference; fall back to
+        // `load_file` if memory-mapping is rejected by the filesystem.
         && let Ok(m) = unsafe { rten::Model::load_mmap(&script_path) }
             .or_else(|_| rten::Model::load_file(&script_path))
     {
@@ -156,18 +177,29 @@ pub fn load_recognition_model() -> Result<rten::Model, String> {
         "text-recognition.rten",
     ] {
         let path = model_dir.join(name);
-        if path.exists() {
-            // SAFETY: The model file is read-only during inference; fall back to
-            // `load_file` if memory-mapping is rejected by the filesystem.
-            if let Ok(m) =
-                unsafe { rten::Model::load_mmap(&path) }.or_else(|_| rten::Model::load_file(&path))
-            {
-                return Ok(m);
-            }
+        if path.exists()
+            && let Ok(m) =
+                // SAFETY: The model file is read-only during inference; fall back to
+                // `load_file` if memory-mapping is rejected by the filesystem.
+                unsafe { rten::Model::load_mmap(&path) }
+                    .or_else(|_| rten::Model::load_file(&path))
+        {
+            return Ok(m);
         }
     }
-    rten::Model::load_static_slice(EMBEDDED_REC_MODEL)
-        .map_err(|e| format!("Failed to load embedded recognition model: {e}"))
+    #[cfg(feature = "embed-ocr-models")]
+    {
+        rten::Model::load_static_slice(EMBEDDED_REC_MODEL)
+            .map_err(|e| format!("Failed to load embedded recognition model: {e}"))
+    }
+    #[cfg(not(feature = "embed-ocr-models"))]
+    {
+        Err(format!(
+            "No OCR recognition model found in '{}' (embedded OCR models are disabled; \
+             place PP-OCRv6_small_rec.onnx in that directory or enable the 'embed-ocr-models' feature)",
+            model_dir.display()
+        ))
+    }
 }
 
 /// Load the multilingual dictionary / alphabet for text recognition.

@@ -224,7 +224,6 @@ pdfbull comic.cbz -fullscreen      # start in full screen
 - **Concurrency**: [Tokio](https://tokio.rs/) (Async Runtime) & [Rayon](https://github.com/rayon-rs/rayon) (Data Parallelism)
 - **PDF Engine**: [zpdf](https://crates.io/crates/zpdf) (pure-Rust PDF backend)
 - **CPU Rasterizer**: [zpdf-render-cpu](https://crates.io/crates/zpdf-render-cpu) (active)
-- **GPU Rasterizer (Experimental)**: [zpdf-render-wgpu](https://crates.io/crates/zpdf-render-wgpu)
 - **Caching**: [quick_cache](https://github.com/arthurprs/quick-cache)
 - **File Dialogs**: [rfd](https://github.com/Empson/rfd) (Native file dialogs)
 
@@ -238,7 +237,7 @@ pdfbull comic.cbz -fullscreen      # start in full screen
 - [x] **Migration to Iced UI** (Replaced Slint with Iced; later retired)
 - [x] **Modern UI Overhaul with GPUI-Kit** (GPU-accelerated presentation layer, 5-tab ribbon, multi-mode sidebar, modal overlays)
 - [x] **Form Field Detection & Filling**
-- [x] **GPU / WebGPU Rendering** (wire up `zpdf-render-wgpu`)
+- [x] **CPU Rasterization** (switched to pure-Rust `zpdf-render-cpu` paired with GPUI hardware-accelerated canvas)
 - [x] **Advanced Shapes (Circles/Lines/Arrows) & Sticky Notes** (interactive creation & vector rendering)
 - [x] **PDF Optimization & Image Downsampling** (built-in stream compression, deduplication & downsampling)
 - [x] **PDF Encryption on Save** (AES-256 & RC4-128 password protection)
@@ -260,7 +259,7 @@ pdfbull comic.cbz -fullscreen      # start in full screen
 ## 📦 Installation & Development
 
 ### Release Builds
-Download the latest binaries from the [Releases Page](https://github.com/SV-stark/PDFbull/releases). The current release tag is **`v0.19.3`**.
+Download the latest binaries from the [Releases Page](https://github.com/SV-stark/PDFbull/releases). The current release tag is **`v0.22.0`**.
 
 ### Building from Source
 
@@ -278,6 +277,9 @@ cargo run
 
 # 3. Production Build
 cargo build --release
+
+# 4. Lighter Build (without embedded ONNX OCR models; loads models from disk if present)
+cargo build --release --no-default-features --features cpu-render
 ```
 
 ### Release Distribution

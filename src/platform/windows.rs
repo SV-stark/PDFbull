@@ -9,8 +9,10 @@ use windows::core::w;
 struct MutexHolder(HANDLE);
 
 // SAFETY: Windows kernel HANDLE for a process-lifetime named mutex is safe
-// to send and share across thread boundaries.
+// to send across thread boundaries.
 unsafe impl Send for MutexHolder {}
+// SAFETY: `MutexHolder` exposes no interior mutability; sharing a process-lifetime
+// HANDLE reference across threads is safe.
 unsafe impl Sync for MutexHolder {}
 
 impl Drop for MutexHolder {

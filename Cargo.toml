@@ -90,8 +90,9 @@ windows = { version = "0.62.2", features = [
 ] }
 
 [features]
-default = ["cpu-render"]
+default = ["cpu-render", "embed-ocr-models"]
 cpu-render = ["zpdf/cpu-render"]
+embed-ocr-models = []
 
 
 
@@ -109,6 +110,8 @@ harness = false
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
 
 # The profile that 'dist' will build with.
 #
@@ -131,7 +134,7 @@ strip = true
 
 # Avoid MSVC link.exe PDB crash / heap exhaustion (LNK1318 / LNK1102)
 [profile.dev]
-debug = false
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false

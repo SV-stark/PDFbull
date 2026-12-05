@@ -210,25 +210,33 @@ enum ConfigWrite {
 /// because the in-memory cache stayed correct, so the entry only vanished on
 /// restart. A single FIFO consumer makes the order the call order by
 /// construction.
-static CONFIG_WRITER: LazyLock<std::sync::mpsc::Sender<ConfigWrite>> = LazyLock::new(|| {
-    let (tx, rx) = std::sync::mpsc::channel::<ConfigWrite>();
-    std::thread::Builder::new()
-        .name("pdfbull-config-writer".into())
-        .spawn(move || {
-            while let Ok(job) = rx.recv() {
-                match job {
-                    ConfigWrite::Write { name, json } => write_json_now(&name, &json),
-                    ConfigWrite::Flush(ack) => {
-                        let _ = ack.send(());
+static CONFIG_WRITER: LazyLock<Option<std::sync::mpsc::Sender<ConfigWrite>>> =
+    LazyLock::new(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<ConfigWrite>();
+        match std::thread::Builder::new()
+            .name("pdfbull-config-writer".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    match job {
+                        ConfigWrite::Write { name, json } => write_json_now(&name, &json),
+                        ConfigWrite::Flush(ack) => {
+                            let _ = ack.send(());
+                        }
                     }
                 }
+            }) {
+            Ok(_) => Some(tx),
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to spawn config-writer thread ({e}); falling back to synchronous writes"
+                );
+                None
             }
-        })
-        .expect("failed to spawn the config-writer thread");
-    tx
-});
+        }
+    });
 
-/// Do one config write. Only ever called from the config-writer thread, so the
+/// Do one config write. Only ever called from the config-writer thread (or
+/// synchronously if the writer thread could not be spawned), so the
 /// temp-file-then-rename sequence for a given path needs no extra locking.
 fn write_json_now(name: &str, json: &str) {
     let dir = get_config_dir();
@@ -244,12 +252,19 @@ fn write_json_now(name: &str, json: &str) {
 /// Write `json` to `name` inside the config dir on a background thread, with
 /// writes serialized *and* ordered.
 fn write_json_in_background(name: &str, json: String) {
-    let job = ConfigWrite::Write {
-        name: name.to_string(),
-        json,
-    };
-    if CONFIG_WRITER.send(job).is_err() {
-        tracing::error!("Config writer thread is gone; {name} was not saved");
+    if let Some(writer) = CONFIG_WRITER.as_ref() {
+        let job = ConfigWrite::Write {
+            name: name.to_string(),
+            json,
+        };
+        if let Err(e) = writer.send(job) {
+            tracing::warn!("Config writer thread exited; writing {name} synchronously");
+            if let ConfigWrite::Write { name, json } = e.0 {
+                write_json_now(&name, &json);
+            }
+        }
+    } else {
+        write_json_now(name, &json);
     }
 }
 
@@ -260,8 +275,11 @@ fn write_json_in_background(name: &str, json: String) {
 /// `session.json`, `settings.json` and `recent_files.json`. Call this on the
 /// way out of `main`.
 pub fn flush_config_writes() {
+    let Some(writer) = CONFIG_WRITER.as_ref() else {
+        return;
+    };
     let (tx, rx) = std::sync::mpsc::sync_channel(0);
-    if CONFIG_WRITER.send(ConfigWrite::Flush(tx)).is_err() {
+    if writer.send(ConfigWrite::Flush(tx)).is_err() {
         return;
     }
     let _ = rx.recv();

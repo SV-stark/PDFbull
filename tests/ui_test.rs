@@ -1431,6 +1431,9 @@ fn test_windows_system_root_anchors() {
     use windows::core::w;
 
     let mut anchors = Vec::new();
+    // SAFETY: `w!("ROOT")` is a static null-terminated UTF-16 string; each non-null
+    // `CERT_CONTEXT` returned by `CertEnumCertificatesInStore` is valid for the loop
+    // iteration and freed on the next call before closing the store.
     unsafe {
         if let Ok(store) = CertOpenSystemStoreW(None, w!("ROOT")) {
             let mut p_ctx = CertEnumCertificatesInStore(store, None);

@@ -44,6 +44,14 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
 
+      - name: Cache PP-OCRv6 Multilingual Models (.onnx)
+        uses: actions/cache@v4
+        with:
+          path: |
+            models/PP-OCRv6_small_det.onnx
+            models/PP-OCRv6_small_rec.onnx
+          key: ocr-models-ppocrv6-v1
+
       - name: Fetch PP-OCRv6 Multilingual Models (.onnx)
         shell: pwsh
         run: |
@@ -75,6 +83,14 @@ jobs:
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
+
+      - name: Cache PP-OCRv6 Multilingual Models (.onnx)
+        uses: actions/cache@v4
+        with:
+          path: |
+            models/PP-OCRv6_small_det.onnx
+            models/PP-OCRv6_small_rec.onnx
+          key: ocr-models-ppocrv6-v1
 
       - name: Fetch PP-OCRv6 Multilingual Models (.onnx)
         shell: pwsh
@@ -110,4 +126,25 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
+
+  check-linux:
+    name: Check Linux (no embedded OCR)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb1-dev libfontconfig1-dev libssl-dev pkg-config
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Check Linux build
+        run: cargo check --no-default-features --features cpu-render
 
