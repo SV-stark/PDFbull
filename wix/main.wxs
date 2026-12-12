@@ -137,7 +137,7 @@
                         <Shortcut Id='ApplicationStartMenuShortcut'
                             Name='PDFbull'
                             Description='Open PDFbull - Fast, lightweight PDF reader'
-                            Target='[#exe0]'
+                            Target='[Bin]pdfbull.exe'
                             WorkingDirectory='Bin'
                             Icon='ProductICO.ico'/>
                         <RemoveFolder Id='CleanUpShortCut' Directory='ApplicationProgramsFolder' On='uninstall'/>
@@ -150,7 +150,7 @@
                     <Shortcut Id='ApplicationDesktopShortcut'
                         Name='PDFbull'
                         Description='Open PDFbull - Fast, lightweight PDF reader'
-                        Target='[#exe0]'
+                        Target='[Bin]pdfbull.exe'
                         WorkingDirectory='Bin'
                         Icon='ProductICO.ico'/>
                     <RegistryValue Root='HKCU' Key='Software\SV-stark\PDFbull' Name='DesktopShortcut' Type='integer' Value='1' KeyPath='yes'/>
@@ -169,15 +169,7 @@
             Absent='disallow'>
 
             <ComponentRef Id='binary0'/>
-
-            <Feature
-                Id='StartMenuShortcutFeature'
-                Title='Start Menu Shortcut'
-                Description='Add a PDFbull shortcut to the Windows Start Menu.'
-                Level='1'
-                Absent='allow'>
-                <ComponentRef Id='ApplicationShortcut'/>
-            </Feature>
+            <ComponentRef Id='ApplicationShortcut'/>
 
             <Feature
                 Id='DesktopShortcutFeature'
