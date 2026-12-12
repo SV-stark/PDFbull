@@ -390,15 +390,25 @@ impl PdfbullView {
                 },
             ));
         }
-        let parent_weak = _cx.entity().downgrade();
-        let ribbon_strip_view = _cx.new(|_| RibbonStripView {
-            parent: parent_weak.clone(),
+        let parent_entity = _cx.entity().clone();
+        let parent_weak = parent_entity.downgrade();
+        let ribbon_strip_view = _cx.new(|cx| {
+            cx.observe(&parent_entity, |_, _, cx| cx.notify()).detach();
+            RibbonStripView {
+                parent: parent_weak.clone(),
+            }
         });
-        let sidebar_view = _cx.new(|_| SidebarView {
-            parent: parent_weak.clone(),
+        let sidebar_view = _cx.new(|cx| {
+            cx.observe(&parent_entity, |_, _, cx| cx.notify()).detach();
+            SidebarView {
+                parent: parent_weak.clone(),
+            }
         });
-        let canvas_view = _cx.new(|_| CanvasView {
-            parent: parent_weak.clone(),
+        let canvas_view = _cx.new(|cx| {
+            cx.observe(&parent_entity, |_, _, cx| cx.notify()).detach();
+            CanvasView {
+                parent: parent_weak.clone(),
+            }
         });
         let log_console_view = _cx.new(|_| LogConsoleView::new(log_console, parent_weak));
         if let Some(pw_input) = dialogs.password_input_state.as_ref() {
