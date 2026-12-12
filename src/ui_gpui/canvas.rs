@@ -1906,6 +1906,7 @@ impl DocumentViewport {
             },
         )
         .absolute()
+        .inset_0()
         .size_full();
 
         let card_content = if let Some(page_tex) = self.dynamic_pages.get(&page_idx).cloned() {

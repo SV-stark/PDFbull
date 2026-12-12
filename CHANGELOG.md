@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-12
+
+### Fixed
+- **Selection, Search, & Annotation Overlay Clipping** (`src/ui_gpui/canvas.rs`, `tests/ui_test.rs`):
+  - Added `.inset_0()` to `selection_overlay` on `canvas-page-{page_idx}` so Taffy positions the overlay at `(0, 0)` of the page card instead of below `card_content` where `.overflow_hidden()` clipped all selection highlights, search highlights, and annotations out of view.
+  - Added `test_gpui_kit_selection_highlight_paints_quads` (`VisualTestContext`) to verify `selection_overlay` alignment and real mouse-drag text selection.
+
 ## [0.22.1] - 2026-12-12
 
 ### Added

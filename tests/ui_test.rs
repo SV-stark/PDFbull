@@ -1650,3 +1650,108 @@ fn test_gpui_kit_overlays_and_keyboard_shortcuts(cx: &mut gpui_kit::TestAppConte
         assert_eq!(v.sidebar.is_open, !initial_sidebar);
     });
 }
+
+#[gpui_kit::test]
+fn test_gpui_kit_selection_highlight_paints_quads(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::VisualTestContext;
+    use gpui_kit::component::Root;
+    use pdfbull::models::{TextItem, next_doc_id};
+    use pdfbull::ui_gpui::app_view::PdfbullView;
+    use pdfbull::ui_gpui::tabs::DocumentTab;
+
+    let window = cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.open_window(gpui_kit::WindowOptions::default(), |window, cx| {
+            let view = cx.new(|cx| PdfbullView::new(window, cx));
+            cx.new(|cx| Root::new(view, window, cx))
+        })
+        .expect("headless GPUI test window must open")
+    });
+    let mut visual_cx = VisualTestContext::from_window(window.into(), cx);
+    visual_cx.run_until_parked();
+
+    let view = window
+        .update(&mut visual_cx, |root, _, _| {
+            root.view()
+                .clone()
+                .downcast::<PdfbullView>()
+                .expect("Root child must be PdfbullView")
+        })
+        .unwrap();
+
+    // Seed a tab + page 0 text_cache.
+    let doc_id = next_doc_id();
+    view.update(&mut visual_cx, |v, cx| {
+        v.active_doc_id = Some(doc_id);
+        v.tabs.push(DocumentTab {
+            id: 0,
+            doc_id: Some(doc_id),
+            title: "test.pdf".into(),
+            path: None,
+            is_modified: false,
+            page_rotations: std::collections::HashMap::new(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+        });
+        v.viewport.total_pages = 1;
+        v.viewport.text_cache.insert(
+            0,
+            Arc::new(vec![TextItem {
+                text: "Hello".into(),
+                x: 20.0,
+                y: 20.0,
+                width: 60.0,
+                height: 16.0,
+                quad: None,
+            }]),
+        );
+        cx.notify();
+    });
+    visual_cx.run_until_parked();
+
+    let (origin, scroll_bounds) = view.read_with(&visual_cx, |v, _| {
+        (
+            v.viewport
+                .page_origins
+                .read()
+                .ok()
+                .and_then(|m| m.get(&0).copied()),
+            v.viewport.scroll_handle.bounds(),
+        )
+    });
+    let origin = origin.expect("page 0 origin must be recorded after render");
+    assert!(
+        origin.y < scroll_bounds.origin.y + gpui_kit::px(100.0),
+        "selection_overlay origin ({:?}) must align with the top of page 0, not below it ({:?})",
+        origin,
+        scroll_bounds
+    );
+
+    let p1 = gpui_kit::Point::new(origin.x + gpui_kit::px(15.0), origin.y + gpui_kit::px(25.0));
+    let p2 = gpui_kit::Point::new(origin.x + gpui_kit::px(85.0), origin.y + gpui_kit::px(30.0));
+
+    visual_cx.simulate_mouse_down(p1, gpui_kit::MouseButton::Left, gpui_kit::Modifiers::none());
+    visual_cx.run_until_parked();
+    visual_cx.simulate_mouse_move(p2, gpui_kit::MouseButton::Left, gpui_kit::Modifiers::none());
+    visual_cx.run_until_parked();
+
+    let during_drag = view.read_with(&visual_cx, |v, _| {
+        (
+            v.viewport.is_selecting,
+            v.viewport.selection_page,
+            v.viewport.selection_page_range,
+        )
+    });
+    assert!(during_drag.0, "is_selecting must be true during drag");
+    assert_eq!(during_drag.1, Some(0));
+
+    visual_cx.simulate_mouse_up(p2, gpui_kit::MouseButton::Left, gpui_kit::Modifiers::none());
+    visual_cx.run_until_parked();
+
+    let after_drag = view.read_with(&visual_cx, |v, _| {
+        (v.viewport.is_selecting, v.viewport.selected_text.clone())
+    });
+    assert!(!after_drag.0);
+    assert_eq!(after_drag.1.as_deref(), Some("Hello"));
+}
