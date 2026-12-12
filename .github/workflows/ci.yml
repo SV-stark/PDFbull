@@ -32,7 +32,7 @@ jobs:
     name: Clippy Lints
     runs-on: windows-latest
     env:
-      CFLAGS: /std:c11
+      CFLAGS: /std:c17
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -75,7 +75,7 @@ jobs:
     name: Run Tests
     runs-on: windows-latest
     env:
-      CFLAGS: /std:c11
+      CFLAGS: /std:c17
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
