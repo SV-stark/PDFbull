@@ -60,7 +60,7 @@
 
     <Product
         Id='*'
-        Name='pdfbull'
+        Name='PDFbull'
         UpgradeCode='1B237900-04FB-481F-9D5D-F0EDF9509BB5'
         Manufacturer='SV-stark'
         Language='1033'
@@ -69,7 +69,7 @@
 
         <Package Id='*'
             Keywords='Installer'
-            Description='A lightweight PDF reader'
+            Description='PDFbull — Fast, lightweight PDF reader'
             Manufacturer='SV-stark'
             InstallerVersion='450'
             Languages='1033'
@@ -83,11 +83,11 @@
             DowngradeErrorMessage='A newer version of [ProductName] is already installed. Setup will now exit.'/>
 
         <Media Id='1' Cabinet='media1.cab' EmbedCab='yes' DiskPrompt='CD-ROM #1'/>
-        <Property Id='DiskPrompt' Value='pdfbull Installation'/>
+        <Property Id='DiskPrompt' Value='PDFbull Installation'/>
 
         <Directory Id='TARGETDIR' Name='SourceDir'>
             <Directory Id='$(var.PlatformProgramFilesFolder)' Name='PFiles'>
-                <Directory Id='APPLICATIONFOLDER' Name='pdfbull'>
+                <Directory Id='APPLICATIONFOLDER' Name='PDFbull'>
                     
                     <!--
                       Enabling the license sidecar file in the installer is a four step process:
@@ -131,30 +131,67 @@
                     </Directory>
                 </Directory>
             </Directory>
+            <Directory Id='ProgramMenuFolder'>
+                <Directory Id='ApplicationProgramsFolder' Name='PDFbull'>
+                    <Component Id='ApplicationShortcut' Guid='7E8B1C4A-3B52-4F8E-9E21-6C4A1D9F0B12'>
+                        <Shortcut Id='ApplicationStartMenuShortcut'
+                            Name='PDFbull'
+                            Description='Open PDFbull — Fast, lightweight PDF reader'
+                            Target='[#exe0]'
+                            WorkingDirectory='APPLICATIONFOLDER'
+                            Icon='ProductICO'/>
+                        <RemoveFolder Id='CleanUpShortCut' Directory='ApplicationProgramsFolder' On='uninstall'/>
+                        <RegistryValue Root='HKCU' Key='Software\SV-stark\PDFbull' Name='StartMenuShortcut' Type='integer' Value='1' KeyPath='yes'/>
+                    </Component>
+                </Directory>
+            </Directory>
+            <Directory Id='DesktopFolder' Name='Desktop'>
+                <Component Id='DesktopShortcut' Guid='9A4C2E10-8D63-4A7F-B312-4F5E8C7D1A90'>
+                    <Shortcut Id='ApplicationDesktopShortcut'
+                        Name='PDFbull'
+                        Description='Open PDFbull — Fast, lightweight PDF reader'
+                        Target='[#exe0]'
+                        WorkingDirectory='APPLICATIONFOLDER'
+                        Icon='ProductICO'/>
+                    <RegistryValue Root='HKCU' Key='Software\SV-stark\PDFbull' Name='DesktopShortcut' Type='integer' Value='1' KeyPath='yes'/>
+                </Component>
+            </Directory>
         </Directory>
 
         <Feature
             Id='Binaries'
-            Title='Application'
-            Description='Installs all binaries and the license.'
+            Title='PDFbull Application'
+            Description='Installs the PDFbull PDF reader.'
             Level='1'
             ConfigurableDirectory='APPLICATIONFOLDER'
             AllowAdvertise='no'
             Display='expand'
             Absent='disallow'>
-            
-            <!--
-              Uncomment the following `ComponentRef` tag to add the license
-              sidecar file to the installer.
-            -->
-            <!--<ComponentRef Id='License'/>-->
 
             <ComponentRef Id='binary0'/>
 
             <Feature
+                Id='StartMenuShortcutFeature'
+                Title='Start Menu Shortcut'
+                Description='Add a PDFbull shortcut to the Windows Start Menu.'
+                Level='1'
+                Absent='allow'>
+                <ComponentRef Id='ApplicationShortcut'/>
+            </Feature>
+
+            <Feature
+                Id='DesktopShortcutFeature'
+                Title='Desktop Shortcut'
+                Description='Add a PDFbull shortcut to the Windows Desktop.'
+                Level='1'
+                Absent='allow'>
+                <ComponentRef Id='DesktopShortcut'/>
+            </Feature>
+
+            <Feature
                 Id='Environment'
                 Title='PATH Environment Variable'
-                Description='Add the install location of the [ProductName] executable to the PATH system environment variable. This allows the [ProductName] executable to be called from any location.'
+                Description='Add the install location of [ProductName] to the PATH system environment variable so it can be launched from any terminal.'
                 Level='1'
                 Absent='allow'>
                 <ComponentRef Id='Path'/>
@@ -163,17 +200,10 @@
 
         <SetProperty Id='ARPINSTALLLOCATION' Value='[APPLICATIONFOLDER]' After='CostFinalize'/>
 
-        
-        <!--
-          Uncomment the following `Icon` and `Property` tags to change the product icon.
-
-          The product icon is the graphic that appears in the Add/Remove
-          Programs control panel for the application.
-        -->
-        <!--<Icon Id='ProductICO' SourceFile='wix\Product.ico'/>-->
-        <!--<Property Id='ARPPRODUCTICON' Value='ProductICO' />-->
-
+        <Icon Id='ProductICO' SourceFile='PDFbull.ico'/>
+        <Property Id='ARPPRODUCTICON' Value='ProductICO'/>
         <Property Id='ARPHELPLINK' Value='https://github.com/SV-stark/PDFbull'/>
+        <Property Id='ARPURLINFOABOUT' Value='https://github.com/SV-stark/PDFbull'/>
         
         <UI>
             <UIRef Id='WixUI_FeatureTree'/>
@@ -210,7 +240,7 @@
 
           The banner BMP dimensions are 493 x 58 pixels.
         -->
-        <!--<WixVariable Id='WixUIBannerBmp' Value='wix\Banner.bmp'/>-->
+        <WixVariable Id='WixUIBannerBmp' Value='wix\Banner.bmp'/>
 
         
         <!--
@@ -221,7 +251,7 @@
 
           The dialog BMP dimensions are 493 x 312 pixels.
         -->
-        <!--<WixVariable Id='WixUIDialogBmp' Value='wix\Dialog.bmp'/>-->
+        <WixVariable Id='WixUIDialogBmp' Value='wix\Dialog.bmp'/>
 
     </Product>
 
