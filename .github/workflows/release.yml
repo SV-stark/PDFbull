@@ -111,6 +111,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BUILD_MANIFEST_NAME: target/distrib/${{ join(matrix.targets, '-') }}-dist-manifest.json
+      CFLAGS_x86_64_pc_windows_msvc: /std:c11
     steps:
       - name: enable windows longpaths
         run: |

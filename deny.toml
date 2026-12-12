@@ -15,6 +15,7 @@ ignore = [
     "RUSTSEC-2026-0371", # zbus_names unmaintained (Linux only: gpui-kit -> accesskit_unix -> atspi)
     "RUSTSEC-2026-0370", # zvariant unmaintained (Linux only: same zbus/atspi chain)
     "RUSTSEC-2026-0372", # zvariant_derive unmaintained (Linux only: same zbus/atspi chain)
+    "RUSTSEC-2026-0543", # chrono is unmaintained (transitive via gpui-kit / timeago)
 ]
 
 [licenses]

@@ -12,6 +12,8 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      CFLAGS: /std:c11
     permissions:
       contents: write
     steps:
