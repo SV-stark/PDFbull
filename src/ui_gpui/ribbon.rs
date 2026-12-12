@@ -118,6 +118,8 @@ pub struct RibbonState {
     pub layout_mode: PageLayoutMode,
     pub standalone_cover: bool,
     pub midnight_mode: bool,
+    pub is_collapsed: bool,
+    pub compact_mode: bool,
 }
 
 impl Default for RibbonState {
@@ -136,6 +138,8 @@ impl RibbonState {
             layout_mode: PageLayoutMode::Continuous,
             standalone_cover: false,
             midnight_mode: false,
+            is_collapsed: false,
+            compact_mode: false,
         }
     }
 

@@ -54,6 +54,8 @@ pub enum WelcomeAction {
     DigitalSignatures,
     Security,
     OpenRecent(usize),
+    ClearRecent,
+    Shortcuts,
     Settings,
     About,
 }
@@ -481,10 +483,27 @@ impl WelcomeState {
                     .gap_2()
                     .child(
                         div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted_fg)
-                            .child("Recent documents"),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(muted_fg)
+                                    .child("Recent documents"),
+                            )
+                            .child(
+                                Button::new("btn-welcome-clear-recent")
+                                    .label("Clear")
+                                    .ghost()
+                                    .small()
+                                    .tooltip("Clear recent documents list")
+                                    .on_click(cx.listener(move |v, _, w, cx| {
+                                        on_action(v, WelcomeAction::ClearRecent, w, cx);
+                                    })),
+                            ),
                     )
                     .child(div().flex().flex_col().gap_0p5().children(items)),
             )
@@ -508,6 +527,17 @@ impl WelcomeState {
                     .icon(IconName::Settings)
                     .on_click(cx.listener(move |v, _, w, cx| {
                         on_action(v, WelcomeAction::Settings, w, cx);
+                    })),
+            )
+            .child(div().text_xs().text_color(muted_fg).child("•"))
+            .child(
+                Button::new("btn-welcome-shortcuts")
+                    .label("Shortcuts")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Command)
+                    .on_click(cx.listener(move |v, _, w, cx| {
+                        on_action(v, WelcomeAction::Shortcuts, w, cx);
                     })),
             )
             .child(div().text_xs().text_color(muted_fg).child("•"))

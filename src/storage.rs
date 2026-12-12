@@ -361,6 +361,10 @@ pub fn save_recent_files(recent_files: &[RecentFile]) {
     }
 }
 
+pub fn clear_recent_files() {
+    save_recent_files(&[]);
+}
+
 pub fn load_session() -> Option<SessionData> {
     let path = get_config_dir().join("session.json");
     if let Ok(data) = fs::read_to_string(&path) {

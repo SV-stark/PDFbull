@@ -1,5 +1,6 @@
 mod document_ops;
 mod navigation;
+mod panels;
 mod render;
 mod rendering;
 mod selection;
@@ -10,11 +11,12 @@ use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::{ActiveTheme, Disableable as _, IconName, Selectable as _, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use panels::{CanvasView, LogConsoleView, RibbonStripView, SidebarView};
 
 use super::{
     canvas::{self, DocumentViewport},
     dialogs::{ActiveDialog, DialogAction, DialogsState},
-    log_console::{LogAction, LogConsoleState},
+    log_console::LogConsoleState,
     reader::{self, ReaderCommand, ReaderState, SavedView, ZoomMode},
     ribbon::{self, PageLayoutMode, RibbonAction, RibbonState},
     sidebar::{self, SidebarAction, SidebarState},
@@ -32,7 +34,6 @@ pub struct PdfbullView {
     pub viewport: DocumentViewport,
     pub dialogs: DialogsState,
     pub welcome: WelcomeState,
-    pub log_console: LogConsoleState,
     pub focus_handle: FocusHandle,
     pub status_message: Option<String>,
     /// Pending encrypted-file open waiting for a password.
@@ -103,11 +104,16 @@ pub struct PdfbullView {
     ribbon_strip_view: gpui_kit::Entity<RibbonStripView>,
     sidebar_view: gpui_kit::Entity<SidebarView>,
     canvas_view: gpui_kit::Entity<CanvasView>,
-    log_console_view: gpui_kit::Entity<LogConsoleView>,
+    pub log_console_view: gpui_kit::Entity<LogConsoleView>,
     /// Keeps `sidebar.search_query` in sync with the sidebar's search editor.
     _search_sub: Option<Subscription>,
     /// Enter in the go-to-page box and the command palette.
     _reader_subs: Vec<Subscription>,
+    /// Floating in-canvas Find bar (`Ctrl+F` / `/`).
+    pub find_bar_open: bool,
+    pub find_input: Option<Entity<gpui_kit::component::input::InputState>>,
+    pub find_match_index: usize,
+    _find_sub: Option<Subscription>,
 }
 
 /// Upper bound on in-document search hits kept in memory and painted.
@@ -263,6 +269,7 @@ impl PdfbullView {
         let mut log_console = LogConsoleState::new();
         if settings.show_logs_on_start {
             log_console.is_open = true;
+            log_console.sync_from_logging();
         }
 
         let mut ribbon = RibbonState::new_in(_window, _cx);
@@ -393,9 +400,7 @@ impl PdfbullView {
         let canvas_view = _cx.new(|_| CanvasView {
             parent: parent_weak.clone(),
         });
-        let log_console_view = _cx.new(|_| LogConsoleView {
-            parent: parent_weak,
-        });
+        let log_console_view = _cx.new(|_| LogConsoleView::new(log_console, parent_weak));
         if let Some(pw_input) = dialogs.password_input_state.as_ref() {
             _reader_subs.push(_cx.subscribe_in(
                 pw_input,
@@ -411,6 +416,34 @@ impl PdfbullView {
             ));
         }
 
+        let find_input = _cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(_window, cx)
+                .placeholder("Find in document…")
+        });
+        let _find_sub = Some(_cx.subscribe_in(
+            &find_input,
+            _window,
+            |this, input, ev: &InputEvent, _window, cx| match ev {
+                InputEvent::Change => {
+                    let q = input.read(cx).value().to_string();
+                    this.find_match_index = 0;
+                    if q.trim().is_empty() {
+                        this.sidebar.search_query.clear();
+                        this.sidebar.search_results.clear();
+                        this.viewport.search_highlights.clear();
+                        this.active_search_seq += 1;
+                        cx.notify();
+                    } else {
+                        this.execute_search(&q, cx);
+                    }
+                }
+                InputEvent::PressEnter { .. } => {
+                    this.step_find_match(1, cx);
+                }
+                _ => {}
+            },
+        ));
+
         // Focus the root view at startup so Ctrl+O, Ctrl+K, etc. work on the Welcome screen.
         _window.focus(&focus_handle, _cx);
 
@@ -425,7 +458,6 @@ impl PdfbullView {
             dialogs,
             doc_metadata: std::collections::HashMap::new(),
             welcome,
-            log_console,
             focus_handle,
             status_message: None,
             pending_password_path: None,
@@ -447,6 +479,10 @@ impl PdfbullView {
             log_console_view,
             _search_sub,
             _reader_subs,
+            find_bar_open: false,
+            find_input: Some(find_input),
+            find_match_index: 0,
+            _find_sub,
         }
     }
 
@@ -664,11 +700,54 @@ impl PdfbullView {
     /// with no status message, no log entry and no dialog — the user clicked
     /// Apply, the modal closed, and the document was silently unchanged. A
     /// failed send has to be as visible as a failed command.
+    pub(super) fn theme_mode_for(
+        theme: &crate::models::AppTheme,
+    ) -> gpui_kit::component::ThemeMode {
+        match theme {
+            crate::models::AppTheme::Light => gpui_kit::component::ThemeMode::Light,
+            crate::models::AppTheme::Dark => gpui_kit::component::ThemeMode::Dark,
+            crate::models::AppTheme::System => {
+                if crate::platform::is_system_dark_mode() {
+                    gpui_kit::component::ThemeMode::Dark
+                } else {
+                    gpui_kit::component::ThemeMode::Light
+                }
+            }
+        }
+    }
+
+    pub(super) fn log_is_open(&self, cx: &App) -> bool {
+        self.log_console_view.read(cx).state.is_open
+    }
+
+    pub(super) fn log_height(&self, cx: &App) -> f32 {
+        self.log_console_view.read(cx).state.height
+    }
+
+    pub(super) fn set_log_open(&self, open: bool, cx: &mut App) {
+        self.log_console_view.update(cx, |v, cx| {
+            v.state.is_open = open;
+            if open {
+                v.state.sync_from_logging();
+            }
+            cx.notify();
+        });
+    }
+
+    pub(super) fn push_log(&self, msg: impl Into<String>, level: &'static str, cx: &mut App) {
+        let msg = msg.into();
+        self.log_console_view.update(cx, |v, cx| {
+            v.state.log(msg, level);
+            cx.notify();
+        });
+    }
+
     fn report_engine_unavailable(&mut self, command: &str, cx: &mut Context<Self>) {
         tracing::error!("Could not queue {command}: the engine channel is full or closed");
-        self.log_console.log(
+        self.push_log(
             format!("[ERROR] {command} could not reach the engine."),
             "error",
+            cx,
         );
         self.status_message = Some(format!("{command} failed: the engine is unavailable."));
         cx.notify();
@@ -682,145 +761,8 @@ impl PdfbullView {
         cx: &mut Context<Self>,
     ) {
         tracing::error!("{command} failed: {error}");
-        self.log_console
-            .log(format!("[ERROR] {command} failed: {error}"), "error");
+        self.push_log(format!("[ERROR] {command} failed: {error}"), "error", cx);
         self.status_message = Some(format!("{command} failed: {error}"));
         cx.notify();
-    }
-}
-
-/// Child `Entity` view for the Log Console drawer so `gpui-fast` caches its
-/// subtree independently of the main document canvas.
-pub struct LogConsoleView {
-    parent: gpui_kit::WeakEntity<PdfbullView>,
-}
-
-impl Render for LogConsoleView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(parent) = self.parent.upgrade() else {
-            return div().into_any_element();
-        };
-        let log_console = parent.read(cx).log_console.clone();
-        log_console
-            .render(cx, |view, action, _, cx| {
-                let _ = view.parent.update(cx, |this, cx| {
-                    match action {
-                        LogAction::ToggleOpen => {
-                            this.log_console.is_open = !this.log_console.is_open;
-                            if this.log_console.is_open {
-                                this.log_console.sync_from_logging();
-                            }
-                        }
-                        LogAction::Clear => {
-                            crate::logging::clear_logs();
-                            this.log_console.entries.clear();
-                        }
-                        LogAction::CopyAll => {
-                            let text = this.log_console.as_text();
-                            cx.write_to_clipboard(ClipboardItem::new_string(text));
-                            this.status_message = Some("Logs copied to clipboard.".into());
-                        }
-                        LogAction::SetFilter(lvl) => {
-                            if lvl == "all" {
-                                this.log_console.filter_level = None;
-                            } else {
-                                this.log_console.filter_level = Some(lvl);
-                            }
-                        }
-                    }
-                    cx.notify();
-                });
-            })
-            .unwrap_or_else(|| div().into_any_element())
-    }
-}
-
-/// Child `Entity` view for the Ribbon action strip (`gpui-fast` retained subtree).
-pub struct RibbonStripView {
-    parent: gpui_kit::WeakEntity<PdfbullView>,
-}
-
-impl Render for RibbonStripView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(parent) = self.parent.upgrade() else {
-            return div().into_any_element();
-        };
-        let ribbon = parent.read(cx).ribbon.clone();
-        ribbon.render_strip(cx, |view, action, window, cx| {
-            let _ = view.parent.update(cx, |this, cx| {
-                this.handle_ribbon_action(action, window, cx);
-                cx.notify();
-            });
-        })
-    }
-}
-
-/// Child `Entity` view for the left Sidebar (`gpui-fast` retained subtree).
-pub struct SidebarView {
-    parent: gpui_kit::WeakEntity<PdfbullView>,
-}
-
-impl Render for SidebarView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(parent) = self.parent.upgrade() else {
-            return div().into_any_element();
-        };
-        let (sidebar, total, current, annotations) = {
-            let p = parent.read(cx);
-            (
-                p.sidebar.clone(),
-                p.viewport.total_pages,
-                p.viewport.current_page,
-                p.viewport.annotations.clone(),
-            )
-        };
-        sidebar.render(
-            cx,
-            total,
-            current,
-            &annotations,
-            |view, action, window, cx| {
-                let _ = view.parent.update(cx, |this, cx| {
-                    this.handle_sidebar_action(action, window, cx)
-                });
-            },
-        )
-    }
-}
-
-/// Child `Entity` view for the document Canvas (`gpui-fast` retained subtree).
-pub struct CanvasView {
-    parent: gpui_kit::WeakEntity<PdfbullView>,
-}
-
-impl Render for CanvasView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(parent) = self.parent.upgrade() else {
-            return div().into_any_element();
-        };
-        let viewport = parent.read(cx).viewport.clone();
-        viewport.render(
-            cx,
-            |view, page_idx, pos, click_count, window, cx| {
-                let _ = view.parent.update(cx, |this, cx| {
-                    this.start_drag_selection(page_idx, pos, click_count, window, cx);
-                });
-            },
-            |view, _page_idx, pos, pressed_button, window, cx| {
-                let _ = view.parent.update(cx, |this, cx| {
-                    this.update_drag_selection(pos, pressed_button, window, cx);
-                });
-            },
-            |view, _page_idx, pos, window, cx| {
-                let _ = view.parent.update(cx, |this, cx| {
-                    PdfbullView::finish_drag_selection(this, pos, window, cx);
-                });
-            },
-            |view, event, _, cx| {
-                let _ = view.parent.update(cx, |this, cx| {
-                    this.handle_canvas_scroll_wheel(event, cx);
-                });
-            },
-        )
     }
 }

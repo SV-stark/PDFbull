@@ -197,6 +197,101 @@ pub fn join_selected_text_items(items: &[crate::models::TextItem]) -> String {
     combined
 }
 
+/// Select the word at `(x, y)` in unrotated page space, coalescing adjacent
+/// same-line glyphs separated by less than a word-space gap (`height * 0.25`).
+/// Returns `(word_text, (x0, y0, x1, y1))` if a word is near `(x, y)`.
+pub fn select_word_at_point_in_items(
+    items: &[crate::models::TextItem],
+    x: f32,
+    y: f32,
+) -> Option<(String, (f32, f32, f32, f32))> {
+    let mut target: Option<&crate::models::TextItem> = None;
+    let mut best_dist = f32::INFINITY;
+    for item in items {
+        if item.text.trim().is_empty() {
+            continue;
+        }
+        let inside_x = x >= item.x && x <= item.x + item.width;
+        let inside_y = y >= item.y && y <= item.y + item.height;
+        if inside_x && inside_y {
+            target = Some(item);
+            break;
+        }
+        let dx = if x < item.x {
+            item.x - x
+        } else if x > item.x + item.width {
+            x - (item.x + item.width)
+        } else {
+            0.0
+        };
+        let dy = if y < item.y {
+            item.y - y
+        } else if y > item.y + item.height {
+            y - (item.y + item.height)
+        } else {
+            0.0
+        };
+        let dist = dx * dx + dy * dy;
+        if dist < best_dist && dist < (item.height * item.height * 2.0) {
+            best_dist = dist;
+            target = Some(item);
+        }
+    }
+    let target = target?;
+
+    let lines = cluster_text_lines(items);
+    let mut matched_pos: Option<(usize, usize)> = None;
+    let mut best_match_err = f32::INFINITY;
+    for (li, line) in lines.iter().enumerate() {
+        for (ii, item) in line.iter().enumerate() {
+            let err = (item.x - target.x).abs()
+                + (item.y - target.y).abs()
+                + (item.width - target.width).abs();
+            if err < best_match_err {
+                best_match_err = err;
+                matched_pos = Some((li, ii));
+            }
+        }
+    }
+    let (line_idx, item_idx) = matched_pos?;
+    let line = &lines[line_idx];
+
+    let is_same_word = |left: &crate::models::TextItem, right: &crate::models::TextItem| -> bool {
+        if left.text.trim().is_empty() || right.text.trim().is_empty() {
+            return false;
+        }
+        if left.text.ends_with(char::is_whitespace) || right.text.starts_with(char::is_whitespace) {
+            return false;
+        }
+        let gap = right.x - (left.x + left.width);
+        gap <= right.height * 0.25
+    };
+
+    let mut left_idx = item_idx;
+    while left_idx > 0 && is_same_word(line[left_idx - 1], line[left_idx]) {
+        left_idx -= 1;
+    }
+    let mut right_idx = item_idx;
+    while right_idx + 1 < line.len() && is_same_word(line[right_idx], line[right_idx + 1]) {
+        right_idx += 1;
+    }
+
+    let mut word = String::new();
+    let mut x0 = f32::INFINITY;
+    let mut y0 = f32::INFINITY;
+    let mut x1 = f32::NEG_INFINITY;
+    let mut y1 = f32::NEG_INFINITY;
+    for item in &line[left_idx..=right_idx] {
+        word.push_str(&item.text);
+        x0 = x0.min(item.x);
+        y0 = y0.min(item.y);
+        x1 = x1.max(item.x + item.width);
+        y1 = y1.max(item.y + item.height);
+    }
+
+    Some((word, (x0, y0, x1, y1)))
+}
+
 /// Select text items in reading order between two points in unrotated page space.
 ///
 /// Supports both single-line selection and multi-line continuous text selection.

@@ -27,6 +27,8 @@ pub enum ActiveDialog {
     About,
     /// Edit the text content of a Text or StickyNote annotation.
     NoteContent,
+    /// Keyboard shortcuts reference modal (`?`).
+    Shortcuts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -320,6 +322,10 @@ impl DialogsState {
                 "Edit the document information dictionary. Blank fields are left unchanged.",
             ),
             ActiveDialog::NoteContent => ("Annotation Text", "Edit the text of this annotation."),
+            ActiveDialog::Shortcuts => (
+                "Keyboard Shortcuts",
+                "Quick reference for navigation, zoom, search, and annotation shortcuts.",
+            ),
         };
 
         let cur_watermark = self.selected_watermark.clone();
@@ -1503,11 +1509,102 @@ impl DialogsState {
                     )
                     .into_any_element()
             }
+
+            ActiveDialog::Shortcuts => {
+                let groups: [(&'static str, &[(&'static str, &'static str)]); 4] = [
+                    (
+                        "Navigation",
+                        &[
+                            ("J / K or ↑ / ↓", "Scroll down / up"),
+                            ("N / P or PgDn / PgUp", "Next / previous page"),
+                            ("G or Ctrl + G", "Go to page"),
+                            ("Alt + ← / →", "Back / forward history"),
+                            ("Home / End", "First / last page"),
+                        ],
+                    ),
+                    (
+                        "View & Zoom",
+                        &[
+                            ("Ctrl + 1 / Ctrl + 0", "Actual size (100%)"),
+                            ("Ctrl + 2 / Ctrl + 3", "Fit width / Fit page"),
+                            ("+ / - or Ctrl + Wheel", "Zoom in / out"),
+                            ("C / B", "Continuous / Book view"),
+                            ("F5 / F11", "Presentation / Full screen"),
+                            ("I", "Invert / Midnight mode"),
+                        ],
+                    ),
+                    (
+                        "Search & Commands",
+                        &[
+                            ("Ctrl + K or Ctrl + Shift + P", "Command palette"),
+                            ("Ctrl + F or /", "Find in document"),
+                            ("Ctrl + B or F12", "Toggle sidebar"),
+                            ("?", "Show keyboard shortcuts"),
+                        ],
+                    ),
+                    (
+                        "Tabs & Annotations",
+                        &[
+                            ("Ctrl + O / Ctrl + S", "Open / Save document"),
+                            ("Ctrl + W / Ctrl + Tab", "Close tab / Next tab"),
+                            ("H / T", "Highlight / Text tool"),
+                            ("Ctrl + Z / Ctrl + Y", "Undo / Redo annotation"),
+                        ],
+                    ),
+                ];
+
+                let group_els = groups.into_iter().map(|(heading, rows)| {
+                    let row_els = rows.iter().map(|(keys, desc)| {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .py_1()
+                            .text_xs()
+                            .child(div().text_color(muted_fg).child(*desc))
+                            .child(
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(muted)
+                                    .border_1()
+                                    .border_color(border)
+                                    .font_semibold()
+                                    .text_color(fg)
+                                    .child(*keys),
+                            )
+                    });
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_bold()
+                                .text_color(primary)
+                                .child(heading),
+                        )
+                        .children(row_els)
+                });
+
+                div()
+                    .id("dialog-shortcuts-scroll")
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .max_h(px(380.0))
+                    .overflow_y_scrollbar()
+                    .children(group_els)
+                    .into_any_element()
+            }
         };
 
         let dialog_width = if matches!(active, ActiveDialog::Settings) {
             px(680.0)
-        } else if matches!(active, ActiveDialog::Signature) {
+        } else if matches!(active, ActiveDialog::Signature | ActiveDialog::Shortcuts) {
             px(560.0)
         } else if matches!(active, ActiveDialog::About) {
             px(520.0)
@@ -1646,13 +1743,14 @@ impl DialogsState {
         } else {
             dialog_el.into_any_element()
         };
+        let backdrop_bg = cx.theme().background.opacity(0.75);
         Some(
             div()
                 .id("dialog-backdrop")
                 .absolute()
                 .inset_0()
                 .size_full()
-                .bg(gpui_kit::rgba(0x0000_0080))
+                .bg(backdrop_bg)
                 .flex()
                 .items_center()
                 .justify_center()

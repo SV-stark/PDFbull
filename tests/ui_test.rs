@@ -1584,3 +1584,69 @@ fn test_gpui_kit_ribbon_color_picker_and_root_init(cx: &mut gpui_kit::TestAppCon
         })
         .unwrap();
 }
+
+#[gpui_kit::test]
+fn test_gpui_kit_overlays_and_keyboard_shortcuts(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::VisualTestContext;
+    use gpui_kit::component::Root;
+    use pdfbull::ui_gpui::app_view::PdfbullView;
+    use pdfbull::ui_gpui::dialogs::ActiveDialog;
+
+    let window = cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.open_window(gpui_kit::WindowOptions::default(), |window, cx| {
+            let view = cx.new(|cx| PdfbullView::new(window, cx));
+            cx.new(|cx| Root::new(view, window, cx))
+        })
+        .expect("headless GPUI test window must open")
+    });
+    let mut visual_cx = VisualTestContext::from_window(window.into(), cx);
+    visual_cx.run_until_parked();
+
+    let view = window
+        .update(&mut visual_cx, |root, _, _| {
+            root.view()
+                .clone()
+                .downcast::<PdfbullView>()
+                .expect("Root child must be PdfbullView")
+        })
+        .unwrap();
+
+    // Ctrl+K opens the Command Palette, Down moves selection, Escape closes it.
+    visual_cx.simulate_keystrokes("ctrl-k");
+    visual_cx.run_until_parked();
+    view.read_with(&visual_cx, |v, _| {
+        assert!(v.reader.palette_open, "Ctrl+K must open command palette");
+    });
+
+    visual_cx.simulate_keystrokes("escape");
+    visual_cx.run_until_parked();
+    view.read_with(&visual_cx, |v, _| {
+        assert!(!v.reader.palette_open, "Escape must close command palette");
+    });
+
+    // F1 opens the About dialog and Escape must dismiss it.
+    visual_cx.simulate_keystrokes("f1");
+    visual_cx.run_until_parked();
+    view.read_with(&visual_cx, |v, _| {
+        assert_eq!(v.dialogs.active, Some(ActiveDialog::About));
+    });
+
+    visual_cx.simulate_keystrokes("escape");
+    visual_cx.run_until_parked();
+    view.read_with(&visual_cx, |v, _| {
+        assert_eq!(
+            v.dialogs.active, None,
+            "Escape must dismiss open modal dialogs"
+        );
+    });
+
+    // Ctrl+B toggles the sidebar.
+    let initial_sidebar = view.read_with(&visual_cx, |v, _| v.sidebar.is_open);
+    visual_cx.simulate_keystrokes("ctrl-b");
+    visual_cx.run_until_parked();
+    view.read_with(&visual_cx, |v, _| {
+        assert_eq!(v.sidebar.is_open, !initial_sidebar);
+    });
+}

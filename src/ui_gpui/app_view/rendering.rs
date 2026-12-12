@@ -614,13 +614,13 @@ impl PdfbullView {
                     Some(fields) if fields.is_empty() => {
                         view.status_message =
                             Some("This document has no interactive form fields.".into());
-                        view.log_console
-                            .log("[INFO] No AcroForm fields found.", "info");
+                        view.push_log("[INFO] No AcroForm fields found.", "info", cx);
                     }
                     Some(fields) => {
-                        view.log_console.log(
+                        view.push_log(
                             format!("[INFO] {} form field(s) found:", fields.len()),
                             "info",
+                            cx,
                         );
                         for f in &fields {
                             let kind = match &f.variant {
@@ -629,9 +629,10 @@ impl PdfbullView {
                                 crate::models::FormFieldVariant::RadioButton { .. } => "radio",
                                 crate::models::FormFieldVariant::ComboBox { .. } => "combo",
                             };
-                            view.log_console.log(
+                            view.push_log(
                                 format!("  - {} ({kind}, page {})", f.name, f.page + 1),
                                 "info",
+                                cx,
                             );
                         }
                         view.status_message =

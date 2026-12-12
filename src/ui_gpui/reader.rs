@@ -477,8 +477,10 @@ pub struct ReaderState {
     pub palette_open: bool,
     pub palette_selected: usize,
     pub palette_input: Option<Entity<InputState>>,
+    pub palette_focus_handle: Option<FocusHandle>,
     pub goto_open: bool,
     pub goto_input: Option<Entity<InputState>>,
+    pub goto_focus_handle: Option<FocusHandle>,
     pub entries: Vec<PaletteEntry>,
     matcher: std::cell::RefCell<nucleo_matcher::Matcher>,
     /// From the command line: page to show once the document has opened.
@@ -500,9 +502,13 @@ impl ReaderState {
         });
         let goto_input =
             owner.new(|cx| InputState::new(window, cx).placeholder("Page number, first or last"));
+        let palette_focus_handle = Some(owner.focus_handle());
+        let goto_focus_handle = Some(owner.focus_handle());
         Self {
             palette_input: Some(palette_input),
+            palette_focus_handle,
             goto_input: Some(goto_input),
+            goto_focus_handle,
             ..Self::new()
         }
     }
@@ -521,8 +527,10 @@ impl ReaderState {
             palette_open: false,
             palette_selected: 0,
             palette_input: None,
+            palette_focus_handle: None,
             goto_open: false,
             goto_input: None,
+            goto_focus_handle: None,
             entries: palette_entries(),
             matcher: std::cell::RefCell::new(nucleo_matcher::Matcher::default()),
             start_page: None,
@@ -616,7 +624,6 @@ impl ReaderState {
                     .px_3()
                     .py_1p5()
                     .rounded_md()
-                    .cursor_pointer()
                     .when(is_sel, |el| el.bg(accent))
                     .hover(|s| s.bg(accent))
                     .on_click(cx.listener(move |v, _, w, cx| on_pick(v, command, w, cx)))
@@ -707,13 +714,22 @@ impl ReaderState {
                     .child("↑ ↓ to choose · Enter to run · Esc to close"),
             );
 
+        use gpui_kit::component::FocusTrapElement as _;
+        let panel = if let Some(fh) = self.palette_focus_handle.as_ref() {
+            panel
+                .focus_trap("palette-focus-trap", fh)
+                .into_any_element()
+        } else {
+            panel.into_any_element()
+        };
+
         Some(
             div()
                 .id("palette-backdrop")
                 .absolute()
                 .inset_0()
                 .size_full()
-                .bg(gpui_kit::rgba(0x0000_0060))
+                .bg(bg.opacity(0.75))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -774,12 +790,20 @@ impl ReaderState {
                     .text_color(muted_fg)
                     .child("Enter to jump · Esc to cancel"),
             );
+        use gpui_kit::component::FocusTrapElement as _;
+        let panel = if let Some(fh) = self.goto_focus_handle.as_ref() {
+            panel.focus_trap("goto-focus-trap", fh).into_any_element()
+        } else {
+            panel.into_any_element()
+        };
+
         Some(
             div()
                 .id("goto-backdrop")
                 .absolute()
                 .inset_0()
                 .size_full()
+                .bg(bg.opacity(0.75))
                 .flex()
                 .flex_col()
                 .items_center()

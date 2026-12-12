@@ -4,7 +4,6 @@ impl PdfbullView {
     pub(super) fn render_status_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let border = cx.theme().border;
         let muted = cx.theme().muted;
-        let fg = cx.theme().foreground;
         let muted_fg = cx.theme().muted_foreground;
         let primary = cx.theme().primary;
         let total = self.viewport.total_pages;
@@ -71,7 +70,21 @@ impl PdfbullView {
                     .gap_3()
                     .flex_none()
                     .when(has_doc, |el| {
-                        el.child(div().text_xs().text_color(muted_fg).child(page_size_name(
+                        el.child(
+                            Button::new("btn-status-sidebar")
+                                .icon(IconName::PanelLeft)
+                                .ghost()
+                                .small()
+                                .selected(self.sidebar.is_open)
+                                .tooltip("Toggle sidebar (Ctrl+B)")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sidebar.is_open = !this.sidebar.is_open;
+                                    this.reader.last_fit_size = (0.0, 0.0);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(div().w_px().h(px(12.0)).bg(border))
+                        .child(div().text_xs().text_color(muted_fg).child(page_size_name(
                             self.viewport.page_width,
                             self.viewport.page_height,
                         )))
@@ -116,14 +129,20 @@ impl PdfbullView {
                                 .on_click(prev_click),
                         )
                         // Reserve a fixed lane so the readout does not shift as the
-                        // page count grows from 9 to 10.
+                        // page count grows from 9 to 10; clickable to jump to any page.
                         .child(
-                            div()
-                                .min_w(px(112.0))
-                                .text_xs()
-                                .font_medium()
-                                .text_color(fg)
-                                .child(format!("Page {} of {}", current + 1, total)),
+                            Button::new("btn-status-goto-page")
+                                .label(SharedString::from(format!(
+                                    "Page {} of {}",
+                                    current + 1,
+                                    total
+                                )))
+                                .ghost()
+                                .small()
+                                .tooltip("Go to page (G)")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_goto(window, cx);
+                                })),
                         )
                         .child(
                             Button::new("btn-status-next")
@@ -245,51 +264,119 @@ impl PdfbullView {
                     // Logs used to be a labelled header button; it is a
                     // diagnostic, not navigation, so it lives at the end of the
                     // status bar where diagnostics belong.
+                    .child({
+                        let is_dark =
+                            matches!(self.dialogs.settings.theme, crate::models::AppTheme::Dark)
+                                || (self.dialogs.settings.theme == crate::models::AppTheme::System
+                                    && crate::platform::is_system_dark_mode());
+                        Button::new("btn-status-theme")
+                            .icon(if is_dark {
+                                IconName::Sun
+                            } else {
+                                IconName::Moon
+                            })
+                            .ghost()
+                            .small()
+                            .tooltip("Toggle light / dark theme")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let currently_dark = matches!(
+                                    this.dialogs.settings.theme,
+                                    crate::models::AppTheme::Dark
+                                ) || (this.dialogs.settings.theme
+                                    == crate::models::AppTheme::System
+                                    && crate::platform::is_system_dark_mode());
+                                let next = if currently_dark {
+                                    crate::models::AppTheme::Light
+                                } else {
+                                    crate::models::AppTheme::Dark
+                                };
+                                this.dialogs.settings.theme = next.clone();
+                                crate::storage::save_settings(&this.dialogs.settings);
+                                let mode = match next {
+                                    crate::models::AppTheme::Light => {
+                                        gpui_kit::component::ThemeMode::Light
+                                    }
+                                    _ => gpui_kit::component::ThemeMode::Dark,
+                                };
+                                gpui_kit::component::Theme::change(mode, None, cx);
+                                cx.notify();
+                            }))
+                    })
                     .child(
                         Button::new("btn-status-logs")
                             .icon(IconName::SquareTerminal)
                             .ghost()
                             .small()
-                            .selected(self.log_console.is_open)
+                            .selected(self.log_is_open(cx))
                             .tooltip("Logs")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.log_console.is_open = !this.log_console.is_open;
+                                let next = !this.log_is_open(cx);
+                                this.set_log_open(next, cx);
                                 cx.notify();
                             })),
                     ),
             )
             .into_any_element()
     }
-}
 
-impl Render for PdfbullView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header_bar(&self, has_tabs: bool, cx: &mut Context<Self>) -> AnyElement {
         let bg = cx.theme().background;
-        let fg = cx.theme().foreground;
         let border = cx.theme().border;
         let primary = cx.theme().primary;
-        let has_tabs = !self.tabs.tabs.is_empty();
-        // Presentation and full screen show nothing but the pages.
-        let chrome = !(self.reader.chrome_hidden() && has_tabs);
-        self.note_startup_milestones(window, cx);
-        // A command-line `-presentation` / `-fullscreen` waits for the file.
-        if self.reader.start_ready {
-            self.reader.start_ready = false;
-            if let Some(mode) = self.reader.start_mode.take() {
-                cx.on_next_frame(window, move |this, window, cx| match mode {
-                    super::reader::StartMode::Presentation => this.toggle_presentation(window, cx),
-                    super::reader::StartMode::Fullscreen => this.toggle_fullscreen(window, cx),
-                });
-            }
-        }
 
         let ribbon_tabs = self.ribbon.render_tabs(cx, |this, tab, _, cx| {
             this.ribbon.active_tab = tab;
+            this.ribbon.is_collapsed = false;
             cx.notify();
         });
 
-        // Top Header bar
-        let header_bar = div()
+        let compact_toolbar = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .child(
+                Button::new("btn-compact-open")
+                    .icon(IconName::FolderOpen)
+                    .ghost()
+                    .small()
+                    .tooltip("Open PDF (Ctrl+O)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.prompt_open_file(cx);
+                    })),
+            )
+            .child(
+                Button::new("btn-compact-save")
+                    .icon(IconName::FileText)
+                    .ghost()
+                    .small()
+                    .tooltip("Save PDF (Ctrl+S)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.save_active_document(cx);
+                    })),
+            )
+            .child(
+                Button::new("btn-compact-undo")
+                    .icon(IconName::Undo)
+                    .ghost()
+                    .small()
+                    .tooltip("Undo (Ctrl+Z)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.undo_active_tab(cx);
+                    })),
+            )
+            .child(
+                Button::new("btn-compact-redo")
+                    .icon(IconName::Redo)
+                    .ghost()
+                    .small()
+                    .tooltip("Redo (Ctrl+Y)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.redo_active_tab(cx);
+                    })),
+            );
+
+        div()
             .flex()
             .flex_row()
             .items_center()
@@ -304,7 +391,7 @@ impl Render for PdfbullView {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_3()
+                    .gap_2()
                     .child(
                         div()
                             .text_lg()
@@ -312,7 +399,30 @@ impl Render for PdfbullView {
                             .text_color(primary)
                             .child("PDFbull"),
                     )
-                    .when(has_tabs, |el| el.child(ribbon_tabs)),
+                    .when(has_tabs && !self.ribbon.compact_mode, |el| {
+                        el.child(ribbon_tabs).child(
+                            Button::new("btn-header-ribbon-collapse")
+                                .icon(if self.ribbon.is_collapsed {
+                                    IconName::ChevronRight
+                                } else {
+                                    IconName::ChevronDown
+                                })
+                                .ghost()
+                                .small()
+                                .tooltip(if self.ribbon.is_collapsed {
+                                    "Expand ribbon"
+                                } else {
+                                    "Collapse ribbon"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ribbon.is_collapsed = !this.ribbon.is_collapsed;
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .when(has_tabs && self.ribbon.compact_mode, |el| {
+                        el.child(compact_toolbar)
+                    }),
             )
             .child(
                 div()
@@ -320,6 +430,40 @@ impl Render for PdfbullView {
                     .flex_row()
                     .items_center()
                     .gap_1()
+                    .when(has_tabs, |el| {
+                        el.child(
+                            Button::new("btn-header-find")
+                                .ghost()
+                                .small()
+                                .icon(IconName::Search)
+                                .selected(self.find_bar_open)
+                                .tooltip("Find in document (Ctrl+F)")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if this.find_bar_open {
+                                        this.close_find_bar(window, cx);
+                                    } else {
+                                        this.open_find_bar(window, cx);
+                                    }
+                                })),
+                        )
+                        .child(
+                            Button::new("btn-header-compact-mode")
+                                .ghost()
+                                .small()
+                                .selected(self.ribbon.compact_mode)
+                                .label(if self.ribbon.compact_mode {
+                                    "Ribbon"
+                                } else {
+                                    "Compact"
+                                })
+                                .tooltip("Switch between Compact Toolbar and Full Ribbon")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ribbon.compact_mode = !this.ribbon.compact_mode;
+                                    this.reader.last_fit_size = (0.0, 0.0);
+                                    cx.notify();
+                                })),
+                        )
+                    })
                     .child(
                         Button::new("btn-header-palette")
                             .ghost()
@@ -329,6 +473,17 @@ impl Render for PdfbullView {
                             .tooltip("Search every command (Ctrl+K)")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_palette(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("btn-header-shortcuts")
+                            .ghost()
+                            .small()
+                            .label("?")
+                            .tooltip("Keyboard shortcuts (?)")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.dialogs.active = Some(ActiveDialog::Shortcuts);
+                                cx.notify();
                             })),
                     )
                     .child(
@@ -353,79 +508,507 @@ impl Render for PdfbullView {
                                 cx.notify();
                             })),
                     ),
-            );
+            )
+            .into_any_element()
+    }
+
+    fn render_find_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let bg = cx.theme().background;
+        let border = cx.theme().border;
+        let muted_fg = cx.theme().muted_foreground;
+        let match_count = self.sidebar.search_results.len();
+        let query_non_empty = !self.sidebar.search_query.trim().is_empty();
+        let counter_label = if match_count > 0 {
+            format!(
+                "{} / {}",
+                (self.find_match_index % match_count) + 1,
+                match_count
+            )
+        } else if query_non_empty {
+            "0 / 0".to_string()
+        } else {
+            String::new()
+        };
+        let find_input_el = self.find_input.as_ref().map(|i| {
+            gpui_kit::component::input::Input::new(i)
+                .id("floating-find-input")
+                .w(px(200.0))
+        });
+
+        div()
+            .absolute()
+            .top_3()
+            .right_4()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .px_2p5()
+            .py_1p5()
+            .rounded_lg()
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when_some(find_input_el, |el, i| el.child(i))
+            .when(!counter_label.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_xs()
+                        .text_color(muted_fg)
+                        .px_1()
+                        .child(counter_label),
+                )
+            })
+            .child(
+                Button::new("btn-find-prev")
+                    .icon(IconName::ChevronLeft)
+                    .ghost()
+                    .small()
+                    .disabled(match_count == 0)
+                    .tooltip("Previous match")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.step_find_match(-1, cx);
+                    })),
+            )
+            .child(
+                Button::new("btn-find-next")
+                    .icon(IconName::ChevronRight)
+                    .ghost()
+                    .small()
+                    .disabled(match_count == 0)
+                    .tooltip("Next match (Enter)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.step_find_match(1, cx);
+                    })),
+            )
+            .child(
+                Button::new("btn-find-close")
+                    .icon(IconName::Close)
+                    .ghost()
+                    .small()
+                    .tooltip("Close (Esc)")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_find_bar(window, cx);
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn render_selection_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+        let bg = cx.theme().background;
+        let border = cx.theme().border;
+        div()
+            .absolute()
+            .top_3()
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .rounded_full()
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .shadow_lg()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        Button::new("btn-sel-copy")
+                            .label("Copy")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.copy_selection_to_clipboard(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("btn-sel-highlight")
+                            .label("Highlight")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.annotate_current_selection("highlight", cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("btn-sel-underline")
+                            .label("Underline")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.annotate_current_selection("underline", cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("btn-sel-strikeout")
+                            .label("Strikeout")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.annotate_current_selection("strikeout", cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("btn-sel-clear")
+                            .icon(IconName::Close)
+                            .ghost()
+                            .small()
+                            .tooltip("Clear selection")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.viewport.selection_start = None;
+                                this.viewport.selection_end = None;
+                                this.viewport.selection_page_range = None;
+                                this.viewport.selected_text = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn handle_tab_action(&mut self, action: TabAction, cx: &mut Context<Self>) {
+        match action {
+            TabAction::SelectTab(idx) => {
+                if idx < self.tabs.tabs.len() {
+                    let old_idx = self.tabs.active_tab_index;
+                    if old_idx != idx && self.dialogs.settings.auto_save {
+                        let needs_save = self
+                            .tabs
+                            .tabs
+                            .get(old_idx)
+                            .is_some_and(|t| t.is_modified && t.path.is_some());
+                        if needs_save {
+                            self.save_active_document(cx);
+                        }
+                    }
+                    self.tabs.active_tab_index = idx;
+                    self.sync_viewport_to_active_tab(cx);
+                    self.persist_session_if_enabled();
+                } else {
+                    tracing::warn!("Ignoring SelectTab({idx}): out of range");
+                }
+            }
+            TabAction::CloseTab(idx) => {
+                self.close_tab_at(idx, cx);
+            }
+            TabAction::NewTab => {
+                self.prompt_open_file(cx);
+            }
+            TabAction::CloseOthers(keep_idx) => {
+                if keep_idx < self.tabs.tabs.len() {
+                    let target_ids: Vec<u64> = self
+                        .tabs
+                        .tabs
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| *i != keep_idx)
+                        .map(|(_, t)| t.id)
+                        .collect();
+                    let dirty_count = self
+                        .tabs
+                        .tabs
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, t)| *i != keep_idx && t.is_modified)
+                        .count();
+                    self.close_tab_ids_with_prompt(target_ids, dirty_count, cx);
+                }
+            }
+            TabAction::CloseToRight(idx) => {
+                let keep = idx.saturating_add(1).min(self.tabs.tabs.len());
+                let target_ids: Vec<u64> = self.tabs.tabs[keep..].iter().map(|t| t.id).collect();
+                let dirty_count = self.tabs.tabs[keep..]
+                    .iter()
+                    .filter(|t| t.is_modified)
+                    .count();
+                self.close_tab_ids_with_prompt(target_ids, dirty_count, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn handle_welcome_action(&mut self, action: WelcomeAction, cx: &mut Context<Self>) {
+        match action {
+            WelcomeAction::NewFile => {
+                self.prompt_create_blank_document(cx);
+            }
+            WelcomeAction::OpenFile => {
+                self.prompt_open_file(cx);
+            }
+            WelcomeAction::DropFiles(paths) => {
+                let mut opened = false;
+                for path in paths {
+                    self.open_pdf_path(&path.to_string_lossy(), None, cx);
+                    opened = true;
+                }
+                if opened {
+                    cx.notify();
+                }
+            }
+            WelcomeAction::MergeFiles => {
+                self.prompt_merge_files(cx);
+            }
+            WelcomeAction::PageOrganizer => {
+                self.dialogs.active = Some(ActiveDialog::PageOrganizer);
+            }
+            WelcomeAction::DigitalSignatures => {
+                self.dialogs.active = Some(ActiveDialog::Signature);
+            }
+            WelcomeAction::Security => {
+                self.dialogs.active = Some(ActiveDialog::Security);
+            }
+            WelcomeAction::OpenRecent(idx) => {
+                if let Some(entry) = self.welcome.recent_files.get(idx).cloned() {
+                    self.open_pdf_path(&entry.path.to_string_lossy(), None, cx);
+                }
+            }
+            WelcomeAction::ClearRecent => {
+                crate::storage::clear_recent_files();
+                self.welcome.recent_files.clear();
+                self.status_message = Some("Cleared recent documents.".into());
+            }
+            WelcomeAction::Shortcuts => {
+                self.dialogs.active = Some(ActiveDialog::Shortcuts);
+            }
+            WelcomeAction::Settings => {
+                self.dialogs.active = Some(ActiveDialog::Settings);
+            }
+            WelcomeAction::About => {
+                self.dialogs.active = Some(ActiveDialog::About);
+            }
+        }
+        cx.notify();
+    }
+
+    fn handle_dialog_action(&mut self, action: DialogAction, cx: &mut Context<Self>) {
+        if !matches!(
+            action,
+            DialogAction::SelectWatermark(_)
+                | DialogAction::RotatePages(_)
+                | DialogAction::SelectSecurityAlgorithm(_)
+                | DialogAction::ToggleSecurityPerm(_)
+                | DialogAction::ToggleSignatureVisible
+                | DialogAction::ToggleSignaturePades
+                | DialogAction::SetSettingsTheme(_)
+                | DialogAction::SetSettingsZoom(_)
+                | DialogAction::SetSettingsQuality(_)
+                | DialogAction::SetSettingsCacheMemory(_)
+                | DialogAction::ToggleRestoreSession
+                | DialogAction::ToggleRememberLastFile
+                | DialogAction::ToggleAutoSave
+                | DialogAction::ToggleShowLogsOnStart
+                | DialogAction::ResetSettings
+                | DialogAction::OpenGitHub
+        ) {
+            self.dialogs.active = None;
+        }
+        match action {
+            DialogAction::SelectWatermark(text) => {
+                self.dialogs.selected_watermark = text;
+            }
+            DialogAction::SelectSecurityAlgorithm(algo) => {
+                self.dialogs.security_algorithm = algo;
+            }
+            DialogAction::SetWatermark(text) => {
+                self.apply_watermark(&text, cx);
+            }
+            DialogAction::SetHeaderFooter(h, f) => {
+                let h = self
+                    .dialogs
+                    .header_input
+                    .as_ref()
+                    .map(|i| i.read(cx).value().to_string())
+                    .unwrap_or(h);
+                let f = self
+                    .dialogs
+                    .footer_input
+                    .as_ref()
+                    .map(|i| i.read(cx).value().to_string())
+                    .unwrap_or(f);
+                self.apply_header_footer(&h, &f, cx);
+            }
+            DialogAction::SetPassword(pwd) => {
+                let pwd = if pwd.is_empty() {
+                    self.dialogs.password_input.clone()
+                } else {
+                    pwd
+                };
+                self.apply_password(&pwd, cx);
+            }
+            DialogAction::RotatePages(angle) | DialogAction::RotateCurrentPage(angle) => {
+                self.rotate_active_pages(Some(vec![self.viewport.current_page]), angle, cx);
+            }
+            DialogAction::RotateAllPages(angle) => {
+                self.rotate_active_pages(None, angle, cx);
+            }
+            DialogAction::DeleteCurrentPage => {
+                self.delete_current_page(cx);
+            }
+            DialogAction::ApplySecurity(algo) => {
+                self.apply_security(&algo, cx);
+            }
+            DialogAction::ToggleSecurityPerm(perm) => {
+                let p = &mut self.dialogs.security_permissions;
+                match perm {
+                    "print" => p.print = !p.print,
+                    "modify" => p.modify = !p.modify,
+                    "copy" => p.copy = !p.copy,
+                    "annotate" => p.annotate = !p.annotate,
+                    _ => {}
+                }
+            }
+            DialogAction::ToggleSignatureVisible => {
+                self.dialogs.sig_visible = !self.dialogs.sig_visible;
+            }
+            DialogAction::ToggleSignaturePades => {
+                self.dialogs.sig_pades = !self.dialogs.sig_pades;
+            }
+            DialogAction::SignDocument => {
+                self.prompt_sign_document(cx);
+            }
+            DialogAction::ApplyMetadata {
+                title,
+                author,
+                subject,
+                keywords,
+                creator,
+            } => {
+                let slots = [
+                    title.as_deref().unwrap_or("").to_string(),
+                    author.as_deref().unwrap_or("").to_string(),
+                    subject.as_deref().unwrap_or("").to_string(),
+                    keywords.as_deref().unwrap_or("").to_string(),
+                    creator.as_deref().unwrap_or("").to_string(),
+                ];
+                for (slot, value) in self.dialogs.metadata_values.iter_mut().zip(slots) {
+                    *slot = value;
+                }
+                self.apply_metadata_update(
+                    title.as_deref(),
+                    author.as_deref(),
+                    subject.as_deref(),
+                    keywords.as_deref(),
+                    creator.as_deref(),
+                    cx,
+                );
+            }
+            DialogAction::Close => {}
+            DialogAction::SetNoteContent(text) => {
+                let id = self.dialogs.note_annotation_id;
+                if let Some(id) = id {
+                    for ann in self.viewport.annotations.iter_mut() {
+                        if ann.id == id {
+                            match &mut ann.style {
+                                crate::models::AnnotationStyle::Text { text: t, .. } => {
+                                    *t = text.clone();
+                                }
+                                crate::models::AnnotationStyle::StickyNote { comment, .. } => {
+                                    *comment = text.clone();
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    self.viewport.reindex_annotations();
+                }
+                self.dialogs.note_annotation_id = None;
+            }
+            DialogAction::SetSettingsTheme(theme) => {
+                self.dialogs.settings.theme = theme.clone();
+                crate::storage::save_settings(&self.dialogs.settings);
+                gpui_kit::component::Theme::change(Self::theme_mode_for(&theme), None, cx);
+                this_status_msg(self, "Theme preference saved.");
+            }
+            DialogAction::SetSettingsZoom(zoom_pct) => {
+                self.dialogs.settings.default_zoom = (zoom_pct as f32) / 100.0;
+                crate::storage::save_settings(&self.dialogs.settings);
+                self.status_message = Some(format!("Default zoom set to {zoom_pct}%."));
+            }
+            DialogAction::SetSettingsQuality(q) => {
+                self.dialogs.settings.render_quality = q;
+                crate::storage::save_settings(&self.dialogs.settings);
+                self.status_message = Some(format!("Render quality set to {q:?}."));
+            }
+            DialogAction::SetSettingsCacheMemory(mem) => {
+                self.dialogs.settings.max_cache_memory = mem;
+                crate::storage::save_settings(&self.dialogs.settings);
+                self.status_message = Some(format!("Cache limit set to {mem} MB."));
+            }
+            DialogAction::ToggleRestoreSession => {
+                self.dialogs.settings.restore_session = !self.dialogs.settings.restore_session;
+                crate::storage::save_settings(&self.dialogs.settings);
+            }
+            DialogAction::ToggleRememberLastFile => {
+                self.dialogs.settings.remember_last_file =
+                    !self.dialogs.settings.remember_last_file;
+                crate::storage::save_settings(&self.dialogs.settings);
+            }
+            DialogAction::ToggleAutoSave => {
+                self.dialogs.settings.auto_save = !self.dialogs.settings.auto_save;
+                crate::storage::save_settings(&self.dialogs.settings);
+            }
+            DialogAction::ToggleShowLogsOnStart => {
+                self.dialogs.settings.show_logs_on_start =
+                    !self.dialogs.settings.show_logs_on_start;
+                crate::storage::save_settings(&self.dialogs.settings);
+            }
+            DialogAction::ResetSettings => {
+                let defaults = crate::models::AppSettings::default();
+                self.dialogs.settings = defaults.clone();
+                crate::storage::save_settings(&self.dialogs.settings);
+                gpui_kit::component::Theme::change(Self::theme_mode_for(&defaults.theme), None, cx);
+                self.status_message = Some("Settings reset to defaults.".into());
+            }
+            DialogAction::OpenGitHub => {
+                cx.open_url("https://github.com/SV-stark/PDFbull");
+            }
+        }
+        cx.notify();
+    }
+}
+
+fn this_status_msg(view: &mut PdfbullView, msg: &str) {
+    view.status_message = Some(msg.into());
+}
+
+impl Render for PdfbullView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let bg = cx.theme().background;
+        let fg = cx.theme().foreground;
+        let has_tabs = !self.tabs.tabs.is_empty();
+        // Presentation and full screen show nothing but the pages.
+        let chrome = !(self.reader.chrome_hidden() && has_tabs);
+        self.note_startup_milestones(window, cx);
+        // A command-line `-presentation` / `-fullscreen` waits for the file.
+        if self.reader.start_ready {
+            self.reader.start_ready = false;
+            if let Some(mode) = self.reader.start_mode.take() {
+                cx.on_next_frame(window, move |this, window, cx| match mode {
+                    super::reader::StartMode::Presentation => this.toggle_presentation(window, cx),
+                    super::reader::StartMode::Fullscreen => this.toggle_fullscreen(window, cx),
+                });
+            }
+        }
+
+        let header_bar = self.render_header_bar(has_tabs, cx);
 
         // Ribbon Action Strip — rendered via child `Entity<RibbonStripView>`
         let action_strip = self.ribbon_strip_view.clone();
 
         // Tabs Bar
         let tabs_bar = if has_tabs {
-            Some(self.tabs.render(cx, |this, action, _, cx| {
-                match action {
-                    TabAction::SelectTab(idx) => {
-                        // Bounds-check: an out-of-range index here left
-                        // `active_tab_index == tabs.len()`, which made every
-                        // downstream `tabs.get(active_idx)` silently fail —
-                        // the canvas kept showing the closed document, no tab
-                        // rendered as active, and Save/Print/OCR no-opped.
-                        if idx < this.tabs.tabs.len() {
-                            let old_idx = this.tabs.active_tab_index;
-                            if old_idx != idx && this.dialogs.settings.auto_save {
-                                let needs_save = this
-                                    .tabs
-                                    .tabs
-                                    .get(old_idx)
-                                    .is_some_and(|t| t.is_modified && t.path.is_some());
-                                if needs_save {
-                                    this.save_active_document(cx);
-                                }
-                            }
-                            this.tabs.active_tab_index = idx;
-                            this.sync_viewport_to_active_tab(cx);
-                            this.persist_session_if_enabled();
-                        } else {
-                            tracing::warn!("Ignoring SelectTab({idx}): out of range");
-                        }
-                    }
-                    TabAction::CloseTab(idx) => {
-                        this.close_tab_at(idx, cx);
-                    }
-                    TabAction::NewTab => {
-                        this.prompt_open_file(cx);
-                    }
-                    TabAction::CloseOthers(keep_idx) => {
-                        if keep_idx < this.tabs.tabs.len() {
-                            let target_ids: Vec<u64> = this
-                                .tabs
-                                .tabs
-                                .iter()
-                                .enumerate()
-                                .filter(|(i, _)| *i != keep_idx)
-                                .map(|(_, t)| t.id)
-                                .collect();
-                            let dirty_count = this
-                                .tabs
-                                .tabs
-                                .iter()
-                                .enumerate()
-                                .filter(|(i, t)| *i != keep_idx && t.is_modified)
-                                .count();
-                            this.close_tab_ids_with_prompt(target_ids, dirty_count, cx);
-                        }
-                    }
-                    TabAction::CloseToRight(idx) => {
-                        let keep = idx.saturating_add(1).min(this.tabs.tabs.len());
-                        let target_ids: Vec<u64> =
-                            this.tabs.tabs[keep..].iter().map(|t| t.id).collect();
-                        let dirty_count = this.tabs.tabs[keep..]
-                            .iter()
-                            .filter(|t| t.is_modified)
-                            .count();
-                        this.close_tab_ids_with_prompt(target_ids, dirty_count, cx);
-                    }
-                }
-                cx.notify();
-            }))
+            Some(
+                self.tabs
+                    .render(cx, |this, action, _, cx| this.handle_tab_action(action, cx)),
+            )
         } else {
             None
         };
@@ -487,7 +1070,15 @@ impl Render for PdfbullView {
             let sidebar = self.sidebar_view.clone();
             let canvas = self.canvas_view.clone();
 
-            let canvas_pane = div()
+            let has_selection = !self.find_bar_open
+                && self
+                    .viewport
+                    .selected_text
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty());
+
+            let mut canvas_pane = div()
+                .relative()
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -505,6 +1096,12 @@ impl Render for PdfbullView {
                         .overflow_hidden()
                         .child(canvas),
                 );
+
+            if chrome && self.find_bar_open {
+                canvas_pane = canvas_pane.child(self.render_find_bar(cx));
+            } else if chrome && has_selection {
+                canvas_pane = canvas_pane.child(self.render_selection_pill(cx));
+            }
 
             if chrome && self.sidebar.is_open {
                 gpui_kit::component::h_resizable("workspace-split")
@@ -530,69 +1127,16 @@ impl Render for PdfbullView {
         } else {
             self.welcome
                 .render(cx, |this, action, _, cx| {
-                    match action {
-                        WelcomeAction::NewFile => {
-                            this.prompt_create_blank_document(cx);
-                        }
-                        WelcomeAction::OpenFile => {
-                            this.prompt_open_file(cx);
-                        }
-                        WelcomeAction::DropFiles(paths) => {
-                            let mut opened = false;
-                            for path in paths {
-                                this.open_pdf_path(&path.to_string_lossy(), None, cx);
-                                opened = true;
-                            }
-                            if opened {
-                                cx.notify();
-                            }
-                        }
-                        WelcomeAction::MergeFiles => {
-                            this.prompt_merge_files(cx);
-                        }
-                        WelcomeAction::PageOrganizer => {
-                            this.dialogs.active = Some(ActiveDialog::PageOrganizer);
-                        }
-                        WelcomeAction::DigitalSignatures => {
-                            this.dialogs.active = Some(ActiveDialog::Signature);
-                        }
-                        WelcomeAction::Security => {
-                            this.dialogs.active = Some(ActiveDialog::Security);
-                        }
-                        WelcomeAction::OpenRecent(idx) => {
-                            if let Some(entry) = this.welcome.recent_files.get(idx).cloned() {
-                                this.open_pdf_path(&entry.path.to_string_lossy(), None, cx);
-                            }
-                        }
-                        WelcomeAction::Settings => {
-                            this.dialogs.active = Some(ActiveDialog::Settings);
-                        }
-                        WelcomeAction::About => {
-                            this.dialogs.active = Some(ActiveDialog::About);
-                        }
-                    }
-                    cx.notify();
+                    this.handle_welcome_action(action, cx);
                 })
                 .into_any_element()
         };
 
         // Bottom Status Bar
-        //
-        // There used to be *two* stacked bars: the document one built by
-        // `render_status_bar` (page navigation + zoom, pinned to the bottom of
-        // the right-hand column) and this one (page count + zoom + the status
-        // message), pinned to the bottom of the window. Both reported the page
-        // and the zoom, so the same facts appeared twice on screen at once, and
-        // `render_status_bar` only existed on the document workspace. There is
-        // now a single bar, rendered once at the window level so the welcome
-        // screen and the document workspace share it.
         let status_bar = self.render_status_bar(cx);
 
         // Log Console Drawer (if open) — rendered via child `Entity<LogConsoleView>`
-        if self.log_console.is_open {
-            self.log_console.sync_from_logging();
-        }
-        let log_drawer: Option<AnyElement> = if self.log_console.is_open {
+        let log_drawer: Option<AnyElement> = if self.log_is_open(cx) {
             Some(self.log_console_view.clone().into_any_element())
         } else {
             None
@@ -606,234 +1150,7 @@ impl Render for PdfbullView {
                 cx.notify();
             },
             |this, action, _, cx| {
-                // Only actions that commit the whole dialog close it. Pure selections
-                // (a watermark preset chip), settings modifications, and repeatable page operations
-                // (rotate, delete) must not: the Page Organizer is a
-                // multi-operation modal, and dismissing it after the first
-                // button press meant rotating page after page required
-                // reopening it each time.
-                if !matches!(
-                    action,
-                    DialogAction::SelectWatermark(_)
-                        | DialogAction::RotatePages(_)
-                        | DialogAction::SelectSecurityAlgorithm(_)
-                        | DialogAction::ToggleSecurityPerm(_)
-                        | DialogAction::ToggleSignatureVisible
-                        | DialogAction::ToggleSignaturePades
-                        | DialogAction::SetSettingsTheme(_)
-                        | DialogAction::SetSettingsZoom(_)
-                        | DialogAction::SetSettingsQuality(_)
-                        | DialogAction::SetSettingsCacheMemory(_)
-                        | DialogAction::ToggleRestoreSession
-                        | DialogAction::ToggleRememberLastFile
-                        | DialogAction::ToggleAutoSave
-                        | DialogAction::ToggleShowLogsOnStart
-                        | DialogAction::ResetSettings
-                        | DialogAction::OpenGitHub
-                ) {
-                    this.dialogs.active = None;
-                }
-                match action {
-                    DialogAction::SelectWatermark(text) => {
-                        this.dialogs.selected_watermark = text;
-                    }
-                    DialogAction::SelectSecurityAlgorithm(algo) => {
-                        // Selection only — the dialog stays open until Apply.
-                        this.dialogs.security_algorithm = algo;
-                    }
-                    DialogAction::SetWatermark(text) => {
-                        this.apply_watermark(&text, cx);
-                    }
-                    DialogAction::SetHeaderFooter(h, f) => {
-                        // Read the editors when they exist; allow clearing either field to empty.
-                        let h = this
-                            .dialogs
-                            .header_input
-                            .as_ref()
-                            .map(|i| i.read(cx).value().to_string())
-                            .unwrap_or(h);
-                        let f = this
-                            .dialogs
-                            .footer_input
-                            .as_ref()
-                            .map(|i| i.read(cx).value().to_string())
-                            .unwrap_or(f);
-                        this.apply_header_footer(&h, &f, cx);
-                    }
-                    DialogAction::SetPassword(pwd) => {
-                        let pwd = if pwd.is_empty() {
-                            this.dialogs.password_input.clone()
-                        } else {
-                            pwd
-                        };
-                        this.apply_password(&pwd, cx);
-                    }
-                    DialogAction::RotatePages(angle) => {
-                        this.rotate_active_pages(Some(vec![this.viewport.current_page]), angle, cx);
-                    }
-                    DialogAction::RotateCurrentPage(angle) => {
-                        this.rotate_active_pages(Some(vec![this.viewport.current_page]), angle, cx);
-                    }
-                    DialogAction::RotateAllPages(angle) => {
-                        this.rotate_active_pages(None, angle, cx);
-                    }
-                    DialogAction::DeleteCurrentPage => {
-                        this.delete_current_page(cx);
-                    }
-                    DialogAction::ApplySecurity(algo) => {
-                        this.apply_security(&algo, cx);
-                    }
-                    DialogAction::ToggleSecurityPerm(perm) => {
-                        let p = &mut this.dialogs.security_permissions;
-                        match perm {
-                            "print" => p.print = !p.print,
-                            "modify" => p.modify = !p.modify,
-                            "copy" => p.copy = !p.copy,
-                            "annotate" => p.annotate = !p.annotate,
-                            _ => {}
-                        }
-                    }
-                    DialogAction::ToggleSignatureVisible => {
-                        this.dialogs.sig_visible = !this.dialogs.sig_visible;
-                    }
-                    DialogAction::ToggleSignaturePades => {
-                        this.dialogs.sig_pades = !this.dialogs.sig_pades;
-                    }
-                    DialogAction::SignDocument => {
-                        this.prompt_sign_document(cx);
-                    }
-                    DialogAction::ApplyMetadata {
-                        title,
-                        author,
-                        subject,
-                        keywords,
-                        creator,
-                    } => {
-                        // Remember the committed values so reopening the dialog
-                        // shows what is actually on the document, not whatever
-                        // the editors happened to hold last time.
-                        let slots = [
-                            title.as_deref().unwrap_or("").to_string(),
-                            author.as_deref().unwrap_or("").to_string(),
-                            subject.as_deref().unwrap_or("").to_string(),
-                            keywords.as_deref().unwrap_or("").to_string(),
-                            creator.as_deref().unwrap_or("").to_string(),
-                        ];
-                        // Seed the editors from the document before applying,
-                        // so a partially-blank Apply does not silently drop the
-                        // fields the user left alone.
-                        for (slot, value) in this.dialogs.metadata_values.iter_mut().zip(slots) {
-                            *slot = value;
-                        }
-                        this.apply_metadata_update(
-                            title.as_deref(),
-                            author.as_deref(),
-                            subject.as_deref(),
-                            keywords.as_deref(),
-                            creator.as_deref(),
-                            cx,
-                        );
-                    }
-                    DialogAction::Close => {}
-                    DialogAction::SetNoteContent(text) => {
-                        let id = this.dialogs.note_annotation_id;
-                        if let Some(id) = id {
-                            for ann in this.viewport.annotations.iter_mut() {
-                                if ann.id == id {
-                                    match &mut ann.style {
-                                        crate::models::AnnotationStyle::Text {
-                                            text: t, ..
-                                        } => {
-                                            *t = text.clone();
-                                        }
-                                        crate::models::AnnotationStyle::StickyNote {
-                                            comment,
-                                            ..
-                                        } => {
-                                            *comment = text.clone();
-                                        }
-                                        _ => {}
-                                    }
-                                }
-                            }
-                            this.viewport.reindex_annotations();
-                        }
-                        this.dialogs.note_annotation_id = None;
-                    }
-                    DialogAction::SetSettingsTheme(theme) => {
-                        this.dialogs.settings.theme = theme.clone();
-                        crate::storage::save_settings(&this.dialogs.settings);
-                        let theme_mode = match theme {
-                            crate::models::AppTheme::Light => gpui_kit::component::ThemeMode::Light,
-                            crate::models::AppTheme::Dark => gpui_kit::component::ThemeMode::Dark,
-                            crate::models::AppTheme::System => {
-                                if crate::platform::is_system_dark_mode() {
-                                    gpui_kit::component::ThemeMode::Dark
-                                } else {
-                                    gpui_kit::component::ThemeMode::Light
-                                }
-                            }
-                        };
-                        gpui_kit::component::Theme::change(theme_mode, None, cx);
-                        this.status_message = Some("Theme preference saved.".into());
-                    }
-                    DialogAction::SetSettingsZoom(zoom_pct) => {
-                        this.dialogs.settings.default_zoom = (zoom_pct as f32) / 100.0;
-                        crate::storage::save_settings(&this.dialogs.settings);
-                        this.status_message = Some(format!("Default zoom set to {zoom_pct}%."));
-                    }
-                    DialogAction::SetSettingsQuality(q) => {
-                        this.dialogs.settings.render_quality = q;
-                        crate::storage::save_settings(&this.dialogs.settings);
-                        this.status_message = Some(format!("Render quality set to {q:?}."));
-                    }
-                    DialogAction::SetSettingsCacheMemory(mem) => {
-                        this.dialogs.settings.max_cache_memory = mem;
-                        crate::storage::save_settings(&this.dialogs.settings);
-                        this.status_message = Some(format!("Cache limit set to {mem} MB."));
-                    }
-                    DialogAction::ToggleRestoreSession => {
-                        this.dialogs.settings.restore_session =
-                            !this.dialogs.settings.restore_session;
-                        crate::storage::save_settings(&this.dialogs.settings);
-                    }
-                    DialogAction::ToggleRememberLastFile => {
-                        this.dialogs.settings.remember_last_file =
-                            !this.dialogs.settings.remember_last_file;
-                        crate::storage::save_settings(&this.dialogs.settings);
-                    }
-                    DialogAction::ToggleAutoSave => {
-                        this.dialogs.settings.auto_save = !this.dialogs.settings.auto_save;
-                        crate::storage::save_settings(&this.dialogs.settings);
-                    }
-                    DialogAction::ToggleShowLogsOnStart => {
-                        this.dialogs.settings.show_logs_on_start =
-                            !this.dialogs.settings.show_logs_on_start;
-                        crate::storage::save_settings(&this.dialogs.settings);
-                    }
-                    DialogAction::ResetSettings => {
-                        let defaults = crate::models::AppSettings::default();
-                        this.dialogs.settings = defaults.clone();
-                        crate::storage::save_settings(&this.dialogs.settings);
-                        let theme_mode = match defaults.theme {
-                            crate::models::AppTheme::Light => gpui_kit::component::ThemeMode::Light,
-                            crate::models::AppTheme::Dark => gpui_kit::component::ThemeMode::Dark,
-                            crate::models::AppTheme::System => {
-                                if crate::platform::is_system_dark_mode() {
-                                    gpui_kit::component::ThemeMode::Dark
-                                } else {
-                                    gpui_kit::component::ThemeMode::Light
-                                }
-                            }
-                        };
-                        gpui_kit::component::Theme::change(theme_mode, None, cx);
-                        this.status_message = Some("Settings reset to defaults.".into());
-                    }
-                    DialogAction::OpenGitHub => {
-                        cx.open_url("https://github.com/SV-stark/PDFbull");
-                    }
-                }
-                cx.notify();
+                this.handle_dialog_action(action, cx);
             },
         );
 
@@ -910,7 +1227,10 @@ impl Render for PdfbullView {
                 }
             }))
             .when(chrome, |el| el.child(header_bar))
-            .when(has_tabs && chrome, |el| el.child(action_strip))
+            .when(
+                has_tabs && chrome && !self.ribbon.is_collapsed && !self.ribbon.compact_mode,
+                |el| el.child(action_strip),
+            )
             .when(chrome, |el| el.children(tabs_bar))
             .child(if let (true, Some(drawer)) = (chrome, log_drawer) {
                 gpui_kit::component::v_resizable("main-log-split")
@@ -928,7 +1248,7 @@ impl Render for PdfbullView {
                     )
                     .child(
                         gpui_kit::component::resizable_panel()
-                            .size(px(self.log_console.height))
+                            .size(px(self.log_height(cx)))
                             .size_range(px(120.0)..px(480.0))
                             .child(drawer),
                     )

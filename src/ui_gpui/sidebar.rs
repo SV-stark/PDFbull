@@ -18,7 +18,9 @@ fn build_bookmark_tree_items(bookmarks: &[crate::pdf_engine::Bookmark]) -> Vec<T
             if top_depth < bm.depth {
                 break;
             }
-            let (_, finished) = stack.pop().unwrap();
+            let Some((_, finished)) = stack.pop() else {
+                break;
+            };
             if let Some(parent) = stack.last_mut() {
                 let placeholder = TreeItem::new("", "");
                 parent.1 = std::mem::replace(&mut parent.1, placeholder).child(finished);
@@ -534,8 +536,8 @@ impl SidebarState {
                                     .right_1()
                                     .px_1()
                                     .rounded_sm()
-                                    .bg(gpui_kit::rgba(0x0000_0099))
-                                    .text_color(gpui_kit::white())
+                                    .bg(background.opacity(0.85))
+                                    .text_color(fg)
                                     .text_xs()
                                     .child(format!("{}", page_idx + 1)),
                             )
@@ -896,16 +898,12 @@ impl SidebarState {
                     // The actual query field. Its absence was why
                     // `SidebarAction::SearchQuery` was never constructed and
                     // in-document search could not be started at all.
-                    .when(self.search_input.is_some(), |el| {
+                    .when_some(self.search_input.as_ref(), |el, input| {
                         el.child(
-                            Input::new(
-                                self.search_input
-                                    .as_ref()
-                                    .expect("checked by the when() guard"),
-                            )
-                            .id("sidebar-search-input")
-                            .small()
-                            .w_full(),
+                            Input::new(input)
+                                .id("sidebar-search-input")
+                                .small()
+                                .w_full(),
                         )
                     })
                     .child(
@@ -958,7 +956,7 @@ impl SidebarState {
                                 let page = item.page_index;
                                 let snippet = item.text.clone();
                                 let (x, y, w, h) = (item.x, item.y, item.width, item.height);
-                                let res_id = format!("search-res-{idx}-{page}-{:.0}-{:.0}", x, y);
+                                let res_id = format!("search-res-{page}-{:.1}-{:.1}", x, y);
                                 div()
                                     .id(SharedString::from(res_id))
                                     .h(px(54.0))

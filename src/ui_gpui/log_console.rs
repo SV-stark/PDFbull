@@ -104,6 +104,8 @@ impl LogConsoleState {
         let muted = cx.theme().muted;
         let fg = cx.theme().foreground;
         let muted_fg = cx.theme().muted_foreground;
+        let danger = cx.theme().danger;
+        let warning = cx.theme().warning;
         let cur_filter = self.filter_level.unwrap_or("all");
 
         let filtered_entries: std::rc::Rc<Vec<(u64, String, &'static str)>> = std::rc::Rc::new(
@@ -127,8 +129,8 @@ impl LogConsoleState {
                     .map(|idx| {
                         let (seq, ref msg, lvl) = entries_for_list[idx];
                         let (prefix, color) = match lvl {
-                            "error" => ("[ERROR]", gpui_kit::red()),
-                            "warn" => ("[WARN]", gpui_kit::yellow()),
+                            "error" => ("[ERROR]", danger),
+                            "warn" => ("[WARN]", warning),
                             _ => ("[INFO]", muted_fg),
                         };
                         div()

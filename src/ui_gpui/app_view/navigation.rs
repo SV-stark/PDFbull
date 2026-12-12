@@ -685,12 +685,12 @@ impl PdfbullView {
             zoom: self.viewport.zoom,
             zoom_mode: self.reader.zoom_mode,
             sidebar_open: self.sidebar.is_open,
-            log_open: self.log_console.is_open,
+            log_open: self.log_is_open(cx),
         });
         self.reader.presentation = true;
         self.viewport.presentation = true;
         self.sidebar.is_open = false;
-        self.log_console.is_open = false;
+        self.set_log_open(false, cx);
         self.dialogs.active = None;
         self.set_layout_mode(PageLayoutMode::SinglePage, cx);
         self.set_zoom_mode(ZoomMode::FitPage, cx);
@@ -725,7 +725,7 @@ impl PdfbullView {
         self.reader.made_window_fullscreen = false;
         if let Some(saved) = self.reader.saved_view.take() {
             self.sidebar.is_open = saved.sidebar_open;
-            self.log_console.is_open = saved.log_open;
+            self.set_log_open(saved.log_open, cx);
             self.set_layout_mode(saved.layout, cx);
             if saved.zoom_mode == ZoomMode::Manual {
                 self.set_manual_zoom(saved.zoom, cx);
@@ -736,6 +736,39 @@ impl PdfbullView {
             self.reader.last_fit_size = (0.0, 0.0);
         }
         self.status_message = None;
+        cx.notify();
+    }
+
+    pub fn open_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_bar_open = true;
+        if let Some(input) = self.find_input.clone() {
+            input.update(cx, |s, cx| s.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    pub fn close_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_bar_open = false;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    pub fn step_find_match(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let count = self.sidebar.search_results.len();
+        if count == 0 {
+            return;
+        }
+        let next = if delta >= 0 {
+            (self.find_match_index + delta as usize) % count
+        } else {
+            let back = (-delta) as usize % count;
+            (self.find_match_index + count - back) % count
+        };
+        self.find_match_index = next;
+        if let Some(hit) = self.sidebar.search_results.get(next).cloned() {
+            self.viewport.scroll_to_page(hit.page_index);
+            self.render_needed_pages(cx);
+        }
         cx.notify();
     }
 
@@ -879,11 +912,7 @@ impl PdfbullView {
                 self.reader.last_fit_size = (0.0, 0.0);
             }
             ReaderCommand::Find => {
-                self.sidebar.is_open = true;
-                self.sidebar.mode = super::sidebar::SidebarMode::Search;
-                if let Some(input) = self.sidebar.search_input.clone() {
-                    input.update(cx, |s, cx| s.focus(window, cx));
-                }
+                self.open_find_bar(window, cx);
             }
             ReaderCommand::NextTab => self.switch_tab_by(1, cx),
             ReaderCommand::PrevTab => self.switch_tab_by(-1, cx),
@@ -893,7 +922,10 @@ impl PdfbullView {
                     self.close_tab_at(idx, cx);
                 }
             }
-            ReaderCommand::ToggleLogs => self.log_console.is_open = !self.log_console.is_open,
+            ReaderCommand::ToggleLogs => {
+                let next = !self.log_is_open(cx);
+                self.set_log_open(next, cx);
+            }
             _ if !has_doc => {
                 self.status_message = Some("Open a document first.".into());
             }
@@ -1004,6 +1036,17 @@ impl PdfbullView {
             }
             return;
         }
+        if self.dialogs.active.is_some() {
+            if key == "escape" {
+                self.dialogs.active = None;
+                cx.notify();
+            }
+            return;
+        }
+        if self.find_bar_open && key == "escape" {
+            self.close_find_bar(window, cx);
+            return;
+        }
 
         let command = if ctrl {
             match (key.as_str(), shift) {
@@ -1014,6 +1057,11 @@ impl PdfbullView {
                 ("n", false) => Some(ReaderCommand::Ribbon(RibbonAction::NewFile)),
                 ("o", false) => Some(ReaderCommand::Ribbon(RibbonAction::OpenFile)),
                 ("s", false) => Some(ReaderCommand::Ribbon(RibbonAction::SaveFile)),
+                ("p", false) => {
+                    self.print_active_document(cx);
+                    cx.notify();
+                    return;
+                }
                 ("w", false) => Some(ReaderCommand::CloseTab),
                 ("z", false) => Some(ReaderCommand::Undo),
                 ("y", false) | ("z", true) => Some(ReaderCommand::Redo),
@@ -1048,6 +1096,11 @@ impl PdfbullView {
                 "f5" => Some(ReaderCommand::Presentation),
                 "f11" => Some(ReaderCommand::Fullscreen),
                 "f12" => Some(ReaderCommand::ToggleSidebar),
+                "f1" => {
+                    self.dialogs.active = Some(ActiveDialog::About);
+                    cx.notify();
+                    return;
+                }
                 _ => None,
             }
         };
@@ -1104,6 +1157,11 @@ impl PdfbullView {
                 "t" => Some(ReaderCommand::Ribbon(RibbonAction::SelectTool(
                     AnnotationTool::Text,
                 ))),
+                "?" => {
+                    self.dialogs.active = Some(ActiveDialog::Shortcuts);
+                    cx.notify();
+                    return;
+                }
                 _ => None,
             };
             if let Some(command) = command {
@@ -1124,92 +1182,36 @@ impl PdfbullView {
             }
         }
 
-        if !typing && self.dialogs.active.is_none() && !self.reader.palette_open {
-            self.handle_key_down_legacy(event, cx);
-        }
-    }
-
-    /// Shortcuts that predate the reader keymap (save, open, print, close,
-    /// find, copy, select all), plus the plain keys in `handle_plain_key_legacy`.
-    pub(super) fn handle_key_down_legacy(
-        &mut self,
-        event: &gpui::KeyDownEvent,
-        cx: &mut Context<Self>,
-    ) {
-        let key = event.keystroke.key.to_lowercase();
-        let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
-
-        if ctrl {
+        if !ctrl && !alt && !typing {
             match key.as_str() {
-                "s" => {
-                    self.save_active_document(cx);
-                    cx.notify();
-                }
-                "o" => {
-                    self.prompt_open_file(cx);
-                }
-                "p" => {
-                    self.print_active_document(cx);
-                    cx.notify();
-                }
-                "w" => {
-                    if !self.tabs.tabs.is_empty() {
-                        let idx = self.tabs.active_tab_index;
-                        if idx < self.tabs.tabs.len() {
-                            self.close_tab_at(idx, cx);
-                        }
+                "escape" => {
+                    if self.log_is_open(cx) {
+                        self.set_log_open(false, cx);
+                        cx.notify();
+                        return;
                     }
+                    if self.viewport.is_selecting
+                        || self.viewport.selection_page.is_some()
+                        || self.viewport.selected_text.is_some()
+                    {
+                        self.viewport.clear_selection();
+                        cx.notify();
+                    }
+                }
+                "pageup" | "left" if self.viewport.current_page > 0 => {
+                    self.viewport.scroll_to_page(self.viewport.current_page - 1);
+                    self.render_needed_pages(cx);
                     cx.notify();
                 }
-                "f" => {
-                    self.sidebar.is_open = true;
-                    self.sidebar.mode = super::sidebar::SidebarMode::Search;
+                "pagedown" | "right"
+                    if self.viewport.current_page + 1 < self.viewport.total_pages =>
+                {
+                    self.viewport.scroll_to_page(self.viewport.current_page + 1);
+                    self.render_needed_pages(cx);
                     cx.notify();
                 }
-                "c" => {
-                    self.copy_selection_to_clipboard(cx);
-                }
-                "a" => self.select_all_page_text(cx),
                 _ => {}
             }
-        } else {
-            self.handle_plain_key_legacy(key.as_str(), cx);
-        }
-    }
-
-    /// Plain (no Ctrl) keys handled before the reader shortcuts existed.
-    pub(super) fn handle_plain_key_legacy(&mut self, key: &str, cx: &mut Context<Self>) {
-        match key {
-            "f1" => {
-                self.dialogs.active = Some(ActiveDialog::About);
-                cx.notify();
-            }
-            "escape" => {
-                if self.dialogs.active.is_some() {
-                    self.dialogs.active = None;
-                    cx.notify();
-                } else if self.log_console.is_open {
-                    self.log_console.is_open = false;
-                    cx.notify();
-                } else if self.viewport.is_selecting
-                    || self.viewport.selection_page.is_some()
-                    || self.viewport.selected_text.is_some()
-                {
-                    self.viewport.clear_selection();
-                    cx.notify();
-                }
-            }
-            "pageup" | "left" if self.viewport.current_page > 0 => {
-                self.viewport.scroll_to_page(self.viewport.current_page - 1);
-                self.render_needed_pages(cx);
-                cx.notify();
-            }
-            "pagedown" | "right" if self.viewport.current_page + 1 < self.viewport.total_pages => {
-                self.viewport.scroll_to_page(self.viewport.current_page + 1);
-                self.render_needed_pages(cx);
-                cx.notify();
-            }
-            _ => {}
         }
     }
 

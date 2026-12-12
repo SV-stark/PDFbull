@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-12
+
 ### Added
 - **User `FontPack` Auto-Loading** (`src/pdf_engine/mod.rs`):
   - Added `register_font_pack_file` and automatic startup scanning of `<config_dir>/fonts/` and `<exe_dir>/fonts/` for `.ttf`, `.otf`, `.ttc` (`FontPackFormat::Raw`), and `.zlib` (`FontPackFormat::Zlib`) font packs.
@@ -24,10 +26,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added OCR model caching and a `check-linux` job to `.github/workflows/ci.yml`.
 
 ### Changed
+- **GPUI View Refactoring & UI Audit Fixes** (`src/ui_gpui/`, `tests/ui_test.rs`):
+  - Extracted child `Entity` views (`LogConsoleView`, `RibbonStripView`, `SidebarView`, `CanvasView`) into `src/ui_gpui/app_view/panels.rs`, moved `LogConsoleState` ownership into `LogConsoleView` to eliminate per-frame cloning, and decomposed `PdfbullView::render` into focused helpers (`render_header_bar`, `render_find_bar`, `render_selection_pill`, `handle_tab_action`, `handle_welcome_action`, `handle_dialog_action`, `theme_mode_for`).
+  - Replaced raw color literals in `log_console.rs`, `sidebar.rs`, `dialogs.rs`, and `reader.rs` with `cx.theme()` semantic tokens, removed `.cursor_pointer()` from command palette rows, removed positional indices from search-result `ElementId`s, and replaced `.unwrap()` / `.expect()` in `sidebar.rs` with `let-else` / `.when_some(...)`.
+  - Added `test_gpui_kit_overlays_and_keyboard_shortcuts` (`#[gpui_kit::test]` + `VisualTestContext`) in `tests/ui_test.rs`.
 - **Codebase Modularization & Build Hardening** (`src/pdf_engine/`, `src/ui_gpui/app_view/`, `build.rs`, `Cargo.toml`, `src/storage.rs`, `README.md`, `PDFbull.png`):
   - Split `src/pdf_engine.rs` and `src/ui_gpui/app_view.rs` into focused submodules while preserving all public APIs.
   - Added zero-dependency SHA-256 verification for ONNX model downloads in `build.rs`, enabled `undocumented_unsafe_blocks` and `dbg_macro` Clippy lints, and set `[profile.dev]` `debug = "line-tables-only"`.
   - Replaced runtime `.expect()` calls in `src/storage.rs` and `src/ui_gpui/app_view/` with graceful fallbacks, losslessly optimized `PDFbull.png`, and synced `README.md` with `v0.22.0`.
+
+### Fixed
+- **GPUI Render, Modal Focus, & Word-Selection Fixes** (`src/ui_gpui/`, `tests/text_layer_and_selection.rs`):
+  - Removed `sync_from_logging()` from `PdfbullView::render` so log synchronization only runs when opening or toggling the log drawer.
+  - Added `FocusTrapElement` (`palette_focus_handle` / `goto_focus_handle`) to `render_palette` and `render_goto`, fixed `handle_key_down` so `Escape` dismisses open modal dialogs, and folded `handle_key_down_legacy` into `handle_key_down`.
+  - Added `select_word_at_point_in_items` in `src/ui_gpui/canvas.rs` (wired through `select_word_at_overlay_point`) to coalesce adjacent same-line non-whitespace `TextItem`s within `height * 0.25`, fixing double-click single-word selection on per-glyph and kerning-split PDFs (covered by `select_word_at_point_coalesces_per_glyph_items_into_full_word`).
 
 ### Removed
 - **Legacy PDFium Artifacts**: Removed leftover `PDFiumConfig.cmake` and `args.gn`.
@@ -43,6 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Integrated `gpui_kit::component::color_picker::ColorPicker` in the Annotate ribbon, `v_virtual_list` in `LogConsoleState` and sidebar search results, `Kbd` badges in the command palette, `PopupMenu` (`ContextMenuExt`) tab context menus (`Close Tab`, `Close Others`, `Close Tabs to the Right`), `FocusTrapElement` on modal dialogs, `Notification` toasts on save/print, `Theme::sync_system_appearance` + `observe_window_appearance`, `WindowBackgroundAppearance::Blurred` (Windows 11 Acrylic), `cx.add_recent_document` (Windows Jump List), `gpui_fast` `DynamicTexture` for GPU page surfaces, hierarchical `Tree` bookmarks (`Bookmark::depth` + external `uri` links + non-navigable header items), `h_resizable`/`v_resizable` sidebar & log console panels, `Slider` watermark opacity control, `AlertDialog` unsaved-changes close prompt, and a headless `#[gpui_kit::test]` integration test.
 - **Engine & Asset Optimizations** (`Cargo.toml`, `src/comic.rs`, `src/ocr.rs`, `src/pdf_engine.rs`, `src/ui_gpui/mod.rs`):
   - Enabled `oxipng` `"zopfli"` feature (`DocumentStore::optimize_png_lossless` + `ExportImageWithOptions` command palette action), `zpdf-writer` `"timestamp"` (`UreqTimestampRequester` + visible `AppearanceSpec` signatures with TSA URL and visible-stamp UI controls in `ActiveDialog::Signature`), `PdfaConvertConfig` (`ConvertToPdfa`), `ConversionMode::Rich` image extraction (`ExtractAllImages`), PDF 2.0 `associated_files` / `page_associated_files` merging, `DisplayList` + `FontCache` caching across smooth zoom levels, in-place `update_annotation_{rect,color,contents}`, granular `EncryptionPermissions` in the Security dialog, script-keyed `OCR_ENGINE_CACHE` (`load_recognition_model_for`), `"Copy page as image"` via `arboard`, `gpui_kit::component::setting::Settings` categorized preferences (`Appearance`, `Rendering & Cache`, `Workspace`) with a `NumberInput` cache memory stepper, `observe_window_bounds` resize handling, child `Entity` views (`RibbonStripView`, `SidebarView`, `CanvasView`, `LogConsoleView`) for `gpui-fast` retained subtree caching, `.set_parent(...)` (`parent_file_dialog` / `parent_msg_dialog`) across all `rfd` dialogs, JPEG EXIF orientation normalization in `comic::prepare_image`, and `gpui_kit::assets::Assets` + `icon_assets!(PdfbullIcons, [...])` replacing `AllAssets`.
+
+### Fixed
+- **GPUI Render, Modal Focus, & Word-Selection Fixes** (`src/ui_gpui/`, `tests/text_layer_and_selection.rs`):
+  - Removed `sync_from_logging()` from `PdfbullView::render` so log synchronization only runs when opening or toggling the log drawer.
+  - Added `FocusTrapElement` (`palette_focus_handle` / `goto_focus_handle`) to `render_palette` and `render_goto`, fixed `handle_key_down` so `Escape` dismisses open modal dialogs, and folded `handle_key_down_legacy` into `handle_key_down`.
+  - Added `select_word_at_point_in_items` in `src/ui_gpui/canvas.rs` (wired through `select_word_at_overlay_point`) to coalesce adjacent same-line non-whitespace `TextItem`s within `height * 0.25`, fixing double-click single-word selection on per-glyph and kerning-split PDFs (covered by `select_word_at_point_coalesces_per_glyph_items_into_full_word`).
 
 ### Removed
 - **Dead Code & Unreferenced Assets** (`Cargo.toml`, `src/assets/`, `src/tiled_render.rs`, `src/read_mode.rs`, `src/form_scripting.rs`, `src/models.rs`):
@@ -893,6 +911,12 @@ Correctness pass over the GPUI presentation layer and the PDF engine. The baseli
 - **Panic Hook Log Stream Integration**: Wired panic handlers directly into `tracing::error!(target: "panic", ...)` so unexpected panics immediately appear in the in-app log console.
 
 ## [0.13.7] - 2026-08-24
+
+### Fixed
+- **GPUI Render, Modal Focus, & Word-Selection Fixes** (`src/ui_gpui/`, `tests/text_layer_and_selection.rs`):
+  - Removed `sync_from_logging()` from `PdfbullView::render` so log synchronization only runs when opening or toggling the log drawer.
+  - Added `FocusTrapElement` (`palette_focus_handle` / `goto_focus_handle`) to `render_palette` and `render_goto`, fixed `handle_key_down` so `Escape` dismisses open modal dialogs, and folded `handle_key_down_legacy` into `handle_key_down`.
+  - Added `select_word_at_point_in_items` in `src/ui_gpui/canvas.rs` (wired through `select_word_at_overlay_point`) to coalesce adjacent same-line non-whitespace `TextItem`s within `height * 0.25`, fixing double-click single-word selection on per-glyph and kerning-split PDFs (covered by `select_word_at_point_coalesces_per_glyph_items_into_full_word`).
 
 ### Removed & Replaced
 - **Replaced `dark-light` with Native Win32 Registry Inspection**: Removed `dark-light` dependency (and its transitive `async-std` / `zbus` trees), replacing it with a zero-dependency Win32 `RegGetValueW` registry check on `AppsUseLightTheme` in `src/platform/windows.rs`.

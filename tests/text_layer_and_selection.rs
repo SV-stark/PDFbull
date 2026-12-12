@@ -696,3 +696,65 @@ fn extract_text_items_handles_user_unit_and_negative_advance_spans() {
         hello.y
     );
 }
+
+#[test]
+fn select_word_at_point_coalesces_per_glyph_items_into_full_word() {
+    use pdfbull::ui_gpui::canvas::select_word_at_point_in_items;
+
+    let items = vec![
+        TextItem {
+            text: "T".into(),
+            x: 0.0,
+            y: 10.0,
+            width: 5.0,
+            height: 10.0,
+            quad: None,
+        },
+        TextItem {
+            text: "e".into(),
+            x: 5.2,
+            y: 10.0,
+            width: 5.0,
+            height: 10.0,
+            quad: None,
+        },
+        TextItem {
+            text: "s".into(),
+            x: 10.3,
+            y: 10.0,
+            width: 4.0,
+            height: 10.0,
+            quad: None,
+        },
+        TextItem {
+            text: "t".into(),
+            x: 14.4,
+            y: 10.0,
+            width: 3.5,
+            height: 10.0,
+            quad: None,
+        },
+        TextItem {
+            text: "Page".into(),
+            x: 24.0,
+            y: 10.0,
+            width: 24.0,
+            height: 10.0,
+            quad: None,
+        },
+    ];
+
+    // Clicking on 's' in "Test" must select the entire coalesced word "Test"
+    // and its union bounding box, stopping before "Page".
+    let (word, (x0, y0, x1, y1)) =
+        select_word_at_point_in_items(&items, 12.0, 15.0).expect("must match word");
+    assert_eq!(word, "Test");
+    assert!((x0 - 0.0).abs() < 1e-3);
+    assert!((y0 - 10.0).abs() < 1e-3);
+    assert!((x1 - 17.9).abs() < 1e-3);
+    assert!((y1 - 20.0).abs() < 1e-3);
+
+    // Clicking on "Page" selects only "Page".
+    let (word2, _) = select_word_at_point_in_items(&items, 30.0, 15.0).expect("must match Page");
+    assert_eq!(word2, "Page");
+}

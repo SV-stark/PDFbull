@@ -197,49 +197,15 @@ impl PdfbullView {
             return;
         };
 
-        let mut target_item: Option<&crate::models::TextItem> = None;
-        let mut best_dist = f32::INFINITY;
-        for item in items.iter() {
-            let inside_x = unrot_x >= item.x && unrot_x <= item.x + item.width;
-            let inside_y = unrot_y >= item.y && unrot_y <= item.y + item.height;
-            if inside_x && inside_y {
-                target_item = Some(item);
-                break;
-            }
-            let dx = if unrot_x < item.x {
-                item.x - unrot_x
-            } else if unrot_x > item.x + item.width {
-                unrot_x - (item.x + item.width)
-            } else {
-                0.0
-            };
-            let dy = if unrot_y < item.y {
-                item.y - unrot_y
-            } else if unrot_y > item.y + item.height {
-                unrot_y - (item.y + item.height)
-            } else {
-                0.0
-            };
-            let dist = dx * dx + dy * dy;
-            if dist < best_dist && dist < (item.height * item.height * 2.0) {
-                best_dist = dist;
-                target_item = Some(item);
-            }
-        }
-
-        if let Some(item) = target_item {
-            self.viewport.selected_text = Some(item.text.clone());
-            self.set_selection_bounds_from_overlay_rect(
-                page_idx,
-                item.x,
-                item.y,
-                item.x + item.width,
-                item.y + item.height,
-            );
+        if let Some((word, (x0, y0, x1, y1))) =
+            super::canvas::select_word_at_point_in_items(&items, unrot_x, unrot_y)
+        {
+            self.viewport.selected_text = Some(word.clone());
+            self.set_selection_bounds_from_overlay_rect(page_idx, x0, y0, x1, y1);
             if self.ribbon.active_tool == super::ribbon::AnnotationTool::Pointer {
-                cx.write_to_clipboard(ClipboardItem::new_string(item.text.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(word.clone()));
             }
-            self.status_message = Some(format!("Selected word: \"{}\"", item.text));
+            self.status_message = Some(format!("Selected word: \"{word}\""));
         }
     }
 
@@ -814,8 +780,11 @@ impl PdfbullView {
 
     pub fn extract_tables_active_page(&mut self, cx: &mut Context<Self>) {
         let Some(doc_id) = self.active_doc_id else {
-            self.log_console
-                .log("[WARN] No active document to extract tables from.", "warn");
+            self.push_log(
+                "[WARN] No active document to extract tables from.",
+                "warn",
+                cx,
+            );
             self.status_message = Some("Open a document first to extract tables.".into());
             cx.notify();
             return;
@@ -839,9 +808,10 @@ impl PdfbullView {
                 Ok(Ok(tables)) => {
                     let _ = this.update(cx, |view, cx| {
                         if tables.is_empty() {
-                            view.log_console.log(
+                            view.push_log(
                                 format!("[INFO] No tables detected on Page {}.", page_idx + 1),
                                 "info",
+                                cx,
                             );
                             view.status_message =
                                 Some(format!("No tables found on Page {}.", page_idx + 1));
@@ -862,7 +832,7 @@ impl PdfbullView {
                                 tables.len(),
                                 page_idx + 1
                             );
-                            view.log_console.log(format!("[SUCCESS] {msg}"), "info");
+                            view.push_log(format!("[SUCCESS] {msg}"), "info", cx);
                             view.status_message = Some(msg);
                         }
                         cx.notify();
@@ -870,12 +840,13 @@ impl PdfbullView {
                 }
                 Ok(Err(e)) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.log_console.log(
+                        view.push_log(
                             format!(
                                 "[ERROR] Failed to detect tables on Page {}: {e}",
                                 page_idx + 1
                             ),
                             "error",
+                            cx,
                         );
                         view.status_message = Some("Table extraction failed.".into());
                         cx.notify();
@@ -1033,7 +1004,7 @@ impl PdfbullView {
                                 page_idx + 1
                             )
                         };
-                        view.log_console.log(format!("[SUCCESS] {msg}"), "info");
+                        view.push_log(format!("[SUCCESS] {msg}"), "info", cx);
                         view.status_message = Some(msg);
                         cx.notify();
                     });
@@ -1056,8 +1027,11 @@ impl PdfbullView {
     /// detector, for documents with no ruled lines to guide detection.
     pub fn extract_tables_plain_active_page(&mut self, cx: &mut Context<Self>) {
         let Some(doc_id) = self.active_doc_id else {
-            self.log_console
-                .log("[WARN] No active document to extract tables from.", "warn");
+            self.push_log(
+                "[WARN] No active document to extract tables from.",
+                "warn",
+                cx,
+            );
             self.status_message = Some("Open a document first to extract tables.".into());
             cx.notify();
             return;
@@ -1081,9 +1055,10 @@ impl PdfbullView {
                 Ok(Ok(tables)) => {
                     let _ = this.update(cx, |view, cx| {
                         if tables.is_empty() {
-                            view.log_console.log(
+                            view.push_log(
                                 format!("[INFO] No tables detected on Page {}.", page_idx + 1),
                                 "info",
+                                cx,
                             );
                             view.status_message =
                                 Some(format!("No tables found on Page {}.", page_idx + 1));
@@ -1104,7 +1079,7 @@ impl PdfbullView {
                                 tables.len(),
                                 page_idx + 1
                             );
-                            view.log_console.log(format!("[SUCCESS] {msg}"), "info");
+                            view.push_log(format!("[SUCCESS] {msg}"), "info", cx);
                             view.status_message = Some(msg);
                         }
                         cx.notify();
@@ -1112,12 +1087,13 @@ impl PdfbullView {
                 }
                 Ok(Err(e)) => {
                     let _ = this.update(cx, |view, cx| {
-                        view.log_console.log(
+                        view.push_log(
                             format!(
                                 "[ERROR] Failed to detect tables on Page {}: {e}",
                                 page_idx + 1
                             ),
                             "error",
+                            cx,
                         );
                         view.status_message = Some("Table extraction failed.".into());
                         cx.notify();
@@ -1161,5 +1137,49 @@ impl PdfbullView {
                 Some(super::canvas::PendingSelectionAction::SelectAll { page_idx });
             self.request_text_items(doc_id, page_idx, cx);
         }
+    }
+
+    /// Create a Highlight, Underline, or Strikeout annotation from the active
+    /// text selection on the current page (used by the floating selection toolbar).
+    pub fn annotate_current_selection(&mut self, kind: &str, cx: &mut Context<Self>) {
+        let Some(((x0, y0), (x1, y1))) = self.viewport.selection_page_range else {
+            return;
+        };
+        let min_x = x0.min(x1);
+        let min_y = y0.min(y1);
+        let w = (x0 - x1).abs().max(4.0);
+        let h = (y0 - y1).abs().max(12.0);
+        let page = self
+            .viewport
+            .selection_page
+            .unwrap_or(self.viewport.current_page);
+        let color = self.ribbon.active_color_hex();
+        let style = match kind {
+            "underline" => crate::models::AnnotationStyle::Underline { color },
+            "strikeout" => crate::models::AnnotationStyle::Strikeout { color },
+            _ => crate::models::AnnotationStyle::Highlight { color },
+        };
+        let ann = crate::models::Annotation {
+            id: crate::models::next_annotation_id(),
+            page,
+            style,
+            x: min_x,
+            y: min_y,
+            width: w,
+            height: h,
+        };
+        self.viewport.annotations.push(ann.clone());
+        self.viewport.reindex_annotations();
+        if let Some(tab) = self.tabs.tabs.get_mut(self.tabs.active_tab_index) {
+            tab.is_modified = true;
+            tab.undo_stack
+                .push(crate::models::UndoableAction::AddAnnotation(ann));
+            tab.redo_stack.clear();
+        }
+        self.viewport.selection_start = None;
+        self.viewport.selection_end = None;
+        self.viewport.selection_page_range = None;
+        self.viewport.selected_text = None;
+        cx.notify();
     }
 }
