@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-19
+
+### Added
+- **Tab Pinning & Protected Bulk Close** (`src/ui_gpui/tabs.rs`, `src/ui_gpui/app_view/render.rs`):
+  - Added `TabsState::pinned_ids`, `is_pinned`, `toggle_pin`, and `TabAction::TogglePin` with a compact pinned style, primary indicator dot, hidden close button, and `"Pin Tab"` / `"Unpin Tab"` context-menu actions.
+  - Updated `CloseOthers` and `CloseToRight` to preserve pinned tabs.
+- **Theme Presets (`Sepia`, `Charcoal`) & Interface Scale (`rem` Base Font)** (`src/models.rs`, `src/storage.rs`, `src/ui_gpui/dialogs.rs`, `src/ui_gpui/app_view/`):
+  - Added `AppTheme::Sepia` and `AppTheme::Charcoal` theme presets and `AppSettings::ui_font_size` (default `14.0`).
+  - Added `PdfbullView::apply_theme_and_scale` using `Theme::update` and Settings controls for theme presets and interface scale (`13px`, `14px`, `16px`, `18px`).
+- **Quick Look Page Preview** (`src/ui_gpui/sidebar.rs`, `src/ui_gpui/app_view/`):
+  - Added a Quick Look trigger on thumbnail cards (`SidebarAction::QuickLookPage`) and a modal preview overlay with thumbnail display, `Jump to page`, and `Esc` dismissal without losing scroll position.
+- **Side-by-Side Dual-Pane View** (`src/ui_gpui/ribbon.rs`, `src/ui_gpui/app_view/`):
+  - Added `RibbonAction::ToggleSplitView` (View ribbon + `Ctrl+\`) and a resizable comparison pane (`h_resizable("dual-pane-split")`) with tab cycling, page stepping, `Activate`, and `Close`.
+- **Multi-PDF Drop Chooser** (`src/ui_gpui/app_view/document_ops.rs`, `src/ui_gpui/app_view/mod.rs`, `src/ui_gpui/app_view/render.rs`, `src/ui_gpui/app_view/navigation.rs`):
+  - Extracted `PdfbullView::merge_pdf_paths` and added a chooser overlay when dropping 2+ PDFs (`Open all N` vs `Merge into one PDF…` vs `Cancel` / `Esc`).
+- **Keyboard-First Search & Annotation Triage** (`src/ui_gpui/app_view/navigation.rs`):
+  - Added global `F3` / `Shift+F3` search match stepping, `[` / `]` jump to previous/next annotated page, and undo hints (`Ctrl+Z`) on annotation deletion.
+- **Live Watermark Preview** (`src/ui_gpui/dialogs.rs`):
+  - Added a live miniature preview inside `ActiveDialog::Watermark` reflecting the selected text and opacity slider.
+
+### Changed
+- **Non-Blocking Recent Files Metadata Scan** (`src/ui_gpui/welcome.rs`, `src/ui_gpui/app_view/mod.rs`):
+  - Moved `inspect_pdf_geometry` page-count scanning off the UI thread onto `cx.background_executor()` via `spawn_recent_page_count_scan`.
+- **GPUI Kit Coding & Design Guide Alignment** (`src/ui_gpui/`):
+  - Added `PdfbullView::open_dialog` and `PdfbullView::close_dialog` so modal overlays transfer focus into their primary input or `FocusTrapElement` on open and restore focus on close.
+  - Converted welcome feature cards (`render_action_card`) and ribbon tab triggers (`render_tabs`) from bare clickable `div`s to `Button` components for keyboard focus and activation.
+  - Replaced fixed `px(...)` dimensions with `rem`-scaled helpers across `ribbon.rs`, `tabs.rs`, `welcome.rs`, `render.rs`, and `log_console.rs` (deriving virtualized log row height from `window.rem_size()`).
+  - Replaced raw `hsla(...)` literals for search/selection highlights and the default highlight tool in `canvas.rs` and `navigation.rs` with `cx.theme()` semantic tokens.
+  - Standardized ellipsis (`…`) on dialog-opening controls and removed ritual `"successfully"` wording from export status messages.
+
+### Fixed
+- **Selection Drag Marquee Overlap** (`src/ui_gpui/canvas.rs`):
+  - Restricted the drag marquee rectangle to `!matched_any_text` so it only paints on image-only PDFs or blank-space drags and hides once real text highlights appear.
+
 ## [0.22.2] - 2026-12-12
 
 ### Fixed

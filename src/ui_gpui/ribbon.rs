@@ -73,6 +73,7 @@ pub enum RibbonAction {
     SetLayout(PageLayoutMode),
     ToggleCover,
     ToggleMidnight,
+    ToggleSplitView,
     SelectTool(AnnotationTool),
     SelectColor([f32; 4]),
     ApplyImageStamp,
@@ -178,11 +179,6 @@ impl RibbonState {
         cx: &mut Context<V>,
         on_tab_change: impl Fn(&mut V, RibbonTab, &mut Window, &mut Context<V>) + 'static + Copy,
     ) -> AnyElement {
-        let primary = cx.theme().primary;
-        let fg = cx.theme().foreground;
-        let muted_fg = cx.theme().muted_foreground;
-        let accent = cx.theme().accent;
-
         let tabs = [
             (RibbonTab::Home, "Home"),
             (RibbonTab::View, "View"),
@@ -199,42 +195,21 @@ impl RibbonState {
                 on_tab_change(this, tab, window, cx);
             });
 
-            let tab_el = div()
-                .id(SharedString::from(format!("ribbon-tab-{:?}", tab)))
-                .flex()
-                .items_center()
-                .h(px(28.0))
-                .px_3()
-                .rounded_t_md()
-                .border_b_2()
-                .border_color(if is_active {
-                    primary
-                } else {
-                    gpui_kit::transparent_black()
-                })
-                .bg(if is_active {
-                    accent
-                } else {
-                    gpui_kit::transparent_black()
-                })
-                .hover(move |s| if !is_active { s.bg(accent) } else { s })
-                .on_click(click_listener)
-                .child(
-                    div()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(if is_active { fg } else { muted_fg })
-                        .child(label),
-                );
-
-            tab_buttons.push(tab_el);
+            tab_buttons.push(
+                Button::new(SharedString::from(format!("ribbon-tab-{:?}", tab)))
+                    .label(label)
+                    .ghost()
+                    .small()
+                    .selected(is_active)
+                    .on_click(click_listener),
+            );
         }
 
         div()
             .flex()
             .flex_row()
-            .items_end()
-            .h(px(32.0))
+            .items_center()
+            .h_8()
             .gap_1()
             .px_3()
             .children(tab_buttons)
@@ -270,7 +245,8 @@ impl RibbonState {
             .flex()
             .flex_row()
             .items_center()
-            .h(px(54.0))
+            .min_h(rems(3.375))
+            .py_1p5()
             .px_3()
             .bg(group_box)
             .border_b_1()
@@ -281,12 +257,7 @@ impl RibbonState {
 }
 
 fn ribbon_divider(border: Hsla) -> AnyElement {
-    div()
-        .w_px()
-        .h(px(32.0))
-        .mx_1()
-        .bg(border)
-        .into_any_element()
+    div().w_px().h_8().mx_1().bg(border).into_any_element()
 }
 
 fn ribbon_group(label: &'static str, children: Vec<AnyElement>, muted_fg: Hsla) -> AnyElement {
@@ -532,6 +503,14 @@ fn render_view_strip<V: 'static>(
                     .tooltip("Invert page colours for dark reading")
                     .on_click(cx.listener(move |v, _, w, cx| {
                         on_action(v, RibbonAction::ToggleMidnight, w, cx)
+                    }))
+                    .into_any_element(),
+                Button::new("btn-split-view")
+                    .label("Split view")
+                    .small()
+                    .tooltip("Compare two open tabs side-by-side (Ctrl+\\)")
+                    .on_click(cx.listener(move |v, _, w, cx| {
+                        on_action(v, RibbonAction::ToggleSplitView, w, cx)
                     }))
                     .into_any_element(),
             ],

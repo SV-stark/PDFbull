@@ -1410,7 +1410,6 @@ impl DocumentViewport {
         let sel_start = self.selection_start;
         let sel_end = self.selection_end;
         let sel_page_range = self.selection_page_range;
-        let is_selecting = self.is_selecting;
         // `Arc`-share the per-page text layer and annotations instead of deep
         // cloning them (every `TextItem` and `AnnotationStyle` owns `String`s).
         // The paint closures below only read them.
@@ -1443,7 +1442,7 @@ impl DocumentViewport {
 
         let selection_overlay = canvas(
             move |bounds, _, _| bounds,
-            move |paint_bounds, card_bounds, window, _| {
+            move |paint_bounds, card_bounds, window, cx| {
                 // Record the actual window origin of this page card for
                 // coordinate mapping. Skip the write when it hasn't moved —
                 // this runs in the paint phase for every visible card, every
@@ -1456,7 +1455,7 @@ impl DocumentViewport {
                 }
 
                 // 0. Paint search matches on this page
-                let search_fill = hsla(45.0 / 360.0, 1.0, 0.5, 0.45);
+                let search_fill = cx.theme().warning.opacity(0.45);
                 for (mx, my, mw, mh) in page_search_matches.iter() {
                     let (mx, my, mw, mh) = overlay_rect_in_rotated_space(
                         *mx,
@@ -1842,10 +1841,10 @@ impl DocumentViewport {
                     };
                     let clipped = sel_bounds.intersect(&card_bounds);
 
-                    let word_fill = hl_color.unwrap_or_else(|| hsla(215.0 / 360.0, 0.9, 0.55, 0.4));
+                    let word_fill = hl_color.unwrap_or_else(|| cx.theme().primary.opacity(0.35));
                     let word_border = hl_color
                         .map(|c| c.opacity(0.8))
-                        .unwrap_or_else(|| hsla(215.0 / 360.0, 0.9, 0.45, 0.65));
+                        .unwrap_or_else(|| cx.theme().primary.opacity(0.65));
 
                     let mut matched_any_text = false;
 
@@ -1888,17 +1887,14 @@ impl DocumentViewport {
                         }
                     }
 
-                    // While actively dragging, or if no text items matched (e.g. image-only PDF),
-                    // paint the drag marquee quad
-                    if (is_selecting || !matched_any_text)
+                    // Only paint the drag marquee quad when no text items matched
+                    // (e.g. image-only PDFs or dragging across blank space). Once text
+                    // matches, show only the per-item highlight quads like Acrobat/Chrome.
+                    if !matched_any_text
                         && clipped.size.width > px(2.0)
                         && clipped.size.height > px(2.0)
                     {
-                        let marquee_fill = if matched_any_text {
-                            hsla(215.0 / 360.0, 0.85, 0.55, 0.15)
-                        } else {
-                            word_fill.opacity(0.35)
-                        };
+                        let marquee_fill = word_fill.opacity(0.35);
                         window.paint_quad(fill(clipped, marquee_fill));
                         window.paint_quad(outline(clipped, word_border, BorderStyle::Solid));
                     }

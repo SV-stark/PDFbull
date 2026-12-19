@@ -114,6 +114,14 @@ pub struct PdfbullView {
     pub find_input: Option<Entity<gpui_kit::component::input::InputState>>,
     pub find_match_index: usize,
     _find_sub: Option<Subscription>,
+    /// Optional side-by-side comparison tab index (`Ctrl+\`).
+    pub split_tab_index: Option<usize>,
+    /// Current 0-based page shown in the secondary comparison pane.
+    pub split_page: usize,
+    /// Optional Quick-Look preview page index (0-based) triggered from sidebar.
+    pub quick_look_page: Option<usize>,
+    /// Multi-PDF drop awaiting user choice (Open all vs Merge).
+    pub pending_drop_paths: Vec<std::path::PathBuf>,
 }
 
 /// Upper bound on in-document search hits kept in memory and painted.
@@ -241,25 +249,7 @@ impl PdfbullView {
         });
 
         let settings = crate::storage::load_settings();
-        match settings.theme {
-            crate::models::AppTheme::Light => {
-                gpui_kit::component::Theme::change(
-                    gpui_kit::component::ThemeMode::Light,
-                    Some(_window),
-                    _cx,
-                );
-            }
-            crate::models::AppTheme::Dark => {
-                gpui_kit::component::Theme::change(
-                    gpui_kit::component::ThemeMode::Dark,
-                    Some(_window),
-                    _cx,
-                );
-            }
-            crate::models::AppTheme::System => {
-                gpui_kit::component::Theme::sync_system_appearance(Some(_window), _cx);
-            }
-        }
+        Self::apply_theme_and_scale(&settings.theme, settings.ui_font_size, Some(_window), _cx);
 
         let mut viewport = DocumentViewport::new();
         if settings.default_zoom >= 0.25 && settings.default_zoom <= 5.0 {
@@ -457,7 +447,7 @@ impl PdfbullView {
         // Focus the root view at startup so Ctrl+O, Ctrl+K, etc. work on the Welcome screen.
         _window.focus(&focus_handle, _cx);
 
-        Self {
+        let mut this = Self {
             engine: crate::engine::spawn_engine_thread(64, settings.max_cache_memory as u64),
             active_doc_id: None,
             rendering_pages: std::collections::HashSet::new(),
@@ -493,7 +483,40 @@ impl PdfbullView {
             find_input: Some(find_input),
             find_match_index: 0,
             _find_sub,
+            split_tab_index: None,
+            split_page: 0,
+            quick_look_page: None,
+            pending_drop_paths: Vec::new(),
+        };
+        this.spawn_recent_page_count_scan(_cx);
+        this
+    }
+
+    /// Scan recent PDFs' page counts off the UI thread so cold startup and
+    /// welcome-screen refreshes never block on slow disks or network shares.
+    pub fn spawn_recent_page_count_scan(&mut self, cx: &mut Context<Self>) {
+        let candidates = self.welcome.recent_scan_candidates();
+        if candidates.is_empty() {
+            return;
         }
+        cx.spawn(async move |this, cx| {
+            let results: Vec<(std::path::PathBuf, usize)> = cx
+                .background_executor()
+                .spawn(async move {
+                    candidates
+                        .into_iter()
+                        .filter_map(|p| inspect_pdf_geometry(&p).map(|(pages, _, _)| (p, pages)))
+                        .collect()
+                })
+                .await;
+            if !results.is_empty() {
+                let _ = this.update(cx, |view, cx| {
+                    view.welcome.apply_page_counts(&results);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     /// The user's own file behind a document: the comic or picture it was
@@ -714,8 +737,12 @@ impl PdfbullView {
         theme: &crate::models::AppTheme,
     ) -> gpui_kit::component::ThemeMode {
         match theme {
-            crate::models::AppTheme::Light => gpui_kit::component::ThemeMode::Light,
-            crate::models::AppTheme::Dark => gpui_kit::component::ThemeMode::Dark,
+            crate::models::AppTheme::Light | crate::models::AppTheme::Sepia => {
+                gpui_kit::component::ThemeMode::Light
+            }
+            crate::models::AppTheme::Dark | crate::models::AppTheme::Charcoal => {
+                gpui_kit::component::ThemeMode::Dark
+            }
             crate::models::AppTheme::System => {
                 if crate::platform::is_system_dark_mode() {
                     gpui_kit::component::ThemeMode::Dark
@@ -724,6 +751,42 @@ impl PdfbullView {
                 }
             }
         }
+    }
+
+    /// Apply both the selected theme preset (`Light`, `Dark`, `Sepia`, `Charcoal`,
+    /// `System`) and the `rem`-anchoring base `font_size` via `Theme::update`.
+    pub(super) fn apply_theme_and_scale(
+        theme: &crate::models::AppTheme,
+        ui_font_size: f32,
+        window: Option<&mut Window>,
+        cx: &mut App,
+    ) {
+        let mode = Self::theme_mode_for(theme);
+        if matches!(theme, crate::models::AppTheme::System) {
+            gpui_kit::component::Theme::sync_system_appearance(window, cx);
+        } else {
+            gpui_kit::component::Theme::change(mode, window, cx);
+        }
+        let clamped_px = ui_font_size.clamp(12.0, 20.0);
+        gpui_kit::component::Theme::update(cx, |t| {
+            t.font_size = px(clamped_px);
+            match theme {
+                crate::models::AppTheme::Sepia => {
+                    t.colors.background = hsla(38.0 / 360.0, 0.36, 0.94, 1.0);
+                    t.colors.muted = hsla(36.0 / 360.0, 0.28, 0.89, 1.0);
+                    t.colors.group_box = hsla(38.0 / 360.0, 0.32, 0.91, 1.0);
+                    t.colors.foreground = hsla(28.0 / 360.0, 0.28, 0.16, 1.0);
+                    t.colors.border = hsla(34.0 / 360.0, 0.20, 0.78, 1.0);
+                }
+                crate::models::AppTheme::Charcoal => {
+                    t.colors.background = hsla(220.0 / 360.0, 0.10, 0.14, 1.0);
+                    t.colors.muted = hsla(220.0 / 360.0, 0.10, 0.18, 1.0);
+                    t.colors.group_box = hsla(220.0 / 360.0, 0.10, 0.16, 1.0);
+                    t.colors.border = hsla(220.0 / 360.0, 0.10, 0.25, 1.0);
+                }
+                _ => {}
+            }
+        });
     }
 
     pub(super) fn log_is_open(&self, cx: &App) -> bool {

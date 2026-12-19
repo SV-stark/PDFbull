@@ -448,6 +448,8 @@ pub enum AppTheme {
     System,
     Light,
     Dark,
+    Sepia,
+    Charcoal,
 }
 
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq, Default)]
@@ -497,6 +499,12 @@ pub struct AppSettings {
     pub show_logs_on_start: bool,
     #[serde(default)]
     pub log_level_filter: crate::logging::LogLevelFilter,
+    #[serde(default = "default_ui_font_size")]
+    pub ui_font_size: f32,
+}
+
+fn default_ui_font_size() -> f32 {
+    14.0
 }
 
 impl Default for AppSettings {
@@ -514,6 +522,7 @@ impl Default for AppSettings {
             auto_save: true,
             show_logs_on_start: false,
             log_level_filter: crate::logging::LogLevelFilter::All,
+            ui_font_size: default_ui_font_size(),
         }
     }
 }

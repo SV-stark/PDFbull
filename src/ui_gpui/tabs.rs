@@ -34,11 +34,14 @@ pub enum TabAction {
     NewTab,
     CloseOthers(usize),
     CloseToRight(usize),
+    TogglePin(usize),
 }
 
 pub struct TabsState {
     pub tabs: Vec<DocumentTab>,
     pub active_tab_index: usize,
+    /// Stable `DocumentTab::id`s of pinned tabs, protected from bulk close.
+    pub pinned_ids: std::collections::HashSet<u64>,
     /// Next stable tab id to hand out (never reused, so element ids stay unique).
     next_id: u64,
 }
@@ -54,7 +57,21 @@ impl TabsState {
         Self {
             tabs: Vec::new(),
             active_tab_index: 0,
+            pinned_ids: std::collections::HashSet::new(),
             next_id: 1,
+        }
+    }
+
+    pub fn is_pinned(&self, tab_id: u64) -> bool {
+        self.pinned_ids.contains(&tab_id)
+    }
+
+    pub fn toggle_pin(&mut self, idx: usize) {
+        if let Some(tab) = self.tabs.get(idx) {
+            let id = tab.id;
+            if !self.pinned_ids.remove(&id) {
+                self.pinned_ids.insert(id);
+            }
         }
     }
 
@@ -88,6 +105,7 @@ impl TabsState {
             // inserted, which handed one tab's retained focus/hover state to a
             // different document.
             let tab_id = tab.id;
+            let is_pinned = self.is_pinned(tab_id);
             let view_for_ctx = cx.entity().downgrade();
 
             let tab_el = div()
@@ -95,7 +113,7 @@ impl TabsState {
                 .flex()
                 .flex_row()
                 .items_center()
-                .h(px(32.0))
+                .h_8()
                 .px_2p5()
                 .rounded_t_md()
                 .border_1()
@@ -124,42 +142,59 @@ impl TabsState {
                 }))
                 .child(
                     div()
-                        .max_w(px(160.0))
+                        .when(is_pinned, |el| el.max_w_24())
+                        .when(!is_pinned, |el| el.max_w_40())
                         .text_xs()
                         .font_medium()
                         .truncate()
                         .text_color(if is_active { fg } else { muted_fg })
                         .child(tab.title.clone()),
                 )
+                .when(is_pinned, |this| {
+                    this.child(div().size_1p5().rounded_full().bg(primary))
+                })
                 .when(tab.is_modified, |this| {
                     this.child(div().size_2().rounded_full().bg(primary))
                 })
-                .child(
-                    Button::new(SharedString::from(format!("close-tab-{}", tab_id)))
-                        .icon(IconName::Close)
-                        .ghost()
-                        .tooltip(format!("Close {}", tab.title))
-                        .on_click(cx.listener(move |v, _, w, cx| {
-                            // The close button is nested inside the tab's own
-                            // clickable div. gpui-kit's Button only stops click
-                            // propagation when disabled or loading, and GPUI
-                            // dispatches bubble-phase listeners in reverse paint
-                            // order (child first), so without this the parent
-                            // also received SelectTab(idx) — which ran *after*
-                            // CloseTab(idx) and reset `active_tab_index` to the
-                            // index of the tab that had just been removed.
-                            cx.stop_propagation();
-                            on_action(v, TabAction::CloseTab(idx), w, cx);
-                        })),
-                )
+                .when(!is_pinned, |this| {
+                    this.child(
+                        Button::new(SharedString::from(format!("close-tab-{}", tab_id)))
+                            .icon(IconName::Close)
+                            .ghost()
+                            .tooltip(format!("Close {}", tab.title))
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                // The close button is nested inside the tab's own
+                                // clickable div. gpui-kit's Button only stops click
+                                // propagation when disabled or loading, and GPUI
+                                // dispatches bubble-phase listeners in reverse paint
+                                // order (child first), so without this the parent
+                                // also received SelectTab(idx) — which ran *after*
+                                // CloseTab(idx) and reset `active_tab_index` to the
+                                // index of the tab that had just been removed.
+                                cx.stop_propagation();
+                                on_action(v, TabAction::CloseTab(idx), w, cx);
+                            })),
+                    )
+                })
                 .context_menu(move |menu, _window, _cx| {
+                    let v0 = view_for_ctx.clone();
                     let v1 = view_for_ctx.clone();
                     let v2 = view_for_ctx.clone();
                     let v3 = view_for_ctx.clone();
-                    menu.item(PopupMenuItem::new("Close Tab").on_click(move |_, w, app| {
+                    let pin_label = if is_pinned { "Unpin Tab" } else { "Pin Tab" };
+                    menu.item(PopupMenuItem::new(pin_label).on_click(move |_, w, app| {
                         let _ =
-                            v1.update(app, |v, cx| on_action(v, TabAction::CloseTab(idx), w, cx));
+                            v0.update(app, |v, cx| on_action(v, TabAction::TogglePin(idx), w, cx));
                     }))
+                    .item(
+                        PopupMenuItem::new("Close Tab")
+                            .disabled(is_pinned)
+                            .on_click(move |_, w, app| {
+                                let _ = v1.update(app, |v, cx| {
+                                    on_action(v, TabAction::CloseTab(idx), w, cx)
+                                });
+                            }),
+                    )
                     .item(
                         PopupMenuItem::new("Close Others")
                             .disabled(tab_count <= 1)
@@ -192,7 +227,7 @@ impl TabsState {
             .flex()
             .flex_row()
             .items_end()
-            .h(px(36.0))
+            .h_9()
             .px_2()
             .pt_1()
             .bg(muted)

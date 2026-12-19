@@ -17,9 +17,9 @@ impl LogConsoleView {
 }
 
 impl Render for LogConsoleView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.state
-            .render(cx, |view, action, _, cx| match action {
+            .render(window, cx, |view, action, _, cx| match action {
                 LogAction::ToggleOpen => {
                     view.state.is_open = !view.state.is_open;
                     if view.state.is_open {

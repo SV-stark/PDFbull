@@ -77,9 +77,29 @@ impl WelcomeState {
         }
     }
 
-    /// Initial load with fast zpdf geometry scan on the UI thread.
+    /// Initial load without blocking the UI thread; page counts are populated
+    /// asynchronously via `recent_scan_candidates` + `apply_page_counts`.
     pub fn load_recent_files(&mut self) {
-        self.load_recent_files_impl(true)
+        self.load_recent_files_impl(false)
+    }
+
+    /// Candidates for off-thread `inspect_pdf_geometry` scanning.
+    pub fn recent_scan_candidates(&self) -> Vec<PathBuf> {
+        self.recent_files
+            .iter()
+            .take(PAGE_COUNT_SCAN_COUNT)
+            .filter(|e| e.page_count.is_none() && e.size_bytes <= PAGE_COUNT_SCAN_MAX_BYTES)
+            .map(|e| e.path.clone())
+            .collect()
+    }
+
+    /// Apply asynchronously scanned page counts back onto matching recent entries.
+    pub fn apply_page_counts(&mut self, counts: &[(PathBuf, usize)]) {
+        for (path, pages) in counts {
+            if let Some(entry) = self.recent_files.iter_mut().find(|e| &e.path == path) {
+                entry.page_count = Some(*pages);
+            }
+        }
     }
 
     /// List refresh without the expensive geometry rescan. The welcome screen
@@ -227,8 +247,8 @@ impl WelcomeState {
                     div()
                         .id("welcome-dropzone")
                         .w_full()
-                        .max_w(px(540.0))
-                        .h(px(140.0))
+                        .max_w(rems(33.75))
+                        .min_h(rems(8.75))
                         .rounded_xl()
                         .border_2()
                         .border_dashed()
@@ -317,7 +337,7 @@ impl WelcomeState {
                         .flex_wrap()
                         .justify_center()
                         .gap_3()
-                        .max_w(px(680.0))
+                        .max_w(rems(42.5))
                         .child(render_action_card(
                             cx,
                             "card-merge-pdfs",
@@ -477,7 +497,7 @@ impl WelcomeState {
             Some(
                 div()
                     .w_full()
-                    .max_w(px(540.0))
+                    .max_w(rems(33.75))
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -521,7 +541,7 @@ impl WelcomeState {
             .pb_6()
             .child(
                 Button::new("btn-welcome-settings")
-                    .label("Settings")
+                    .label("Settings…")
                     .ghost()
                     .small()
                     .icon(IconName::Settings)
@@ -532,7 +552,7 @@ impl WelcomeState {
             .child(div().text_xs().text_color(muted_fg).child("•"))
             .child(
                 Button::new("btn-welcome-shortcuts")
-                    .label("Shortcuts")
+                    .label("Shortcuts…")
                     .ghost()
                     .small()
                     .icon(IconName::Command)
@@ -543,7 +563,7 @@ impl WelcomeState {
             .child(div().text_xs().text_color(muted_fg).child("•"))
             .child(
                 Button::new("btn-welcome-about")
-                    .label("About PDFbull")
+                    .label("About PDFbull…")
                     .ghost()
                     .small()
                     .icon(IconName::Info)
@@ -576,45 +596,48 @@ fn render_action_card<V: 'static>(
     on_action: impl Fn(&mut V, WelcomeAction, &mut Window, &mut Context<V>) + 'static + Copy,
 ) -> AnyElement {
     let fg = cx.theme().foreground;
-    let border = cx.theme().border;
     let muted_fg = cx.theme().muted_foreground;
     let group_box = cx.theme().group_box;
     let primary = cx.theme().primary;
     let accent = cx.theme().accent;
 
-    div()
-        .id(id)
-        .flex()
-        .flex_col()
-        .w(px(320.0))
+    Button::new(id)
+        .outline()
+        .h_auto()
+        .w(rems(20.0))
         .p_3p5()
         .rounded_xl()
-        .border_1()
-        .border_color(border)
         .bg(group_box)
-        .gap_1p5()
-        .hover(move |s| s.bg(accent).border_color(primary))
+        .justify_start()
         .on_click(cx.listener(move |v, _, w, cx| {
             on_action(v, action.clone(), w, cx);
         }))
         .child(
             div()
                 .flex()
-                .flex_row()
-                .items_center()
-                .gap_2p5()
+                .flex_col()
+                .items_start()
+                .w_full()
+                .gap_1p5()
                 .child(
                     div()
                         .flex()
+                        .flex_row()
                         .items_center()
-                        .justify_center()
-                        .size_8()
-                        .rounded_lg()
-                        .bg(accent)
-                        .child(Icon::new(icon).text_color(primary)),
+                        .gap_2p5()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size_8()
+                                .rounded_lg()
+                                .bg(accent)
+                                .child(Icon::new(icon).text_color(primary)),
+                        )
+                        .child(div().text_sm().font_semibold().text_color(fg).child(title)),
                 )
-                .child(div().text_sm().font_semibold().text_color(fg).child(title)),
+                .child(div().text_xs().text_color(muted_fg).child(description)),
         )
-        .child(div().text_xs().text_color(muted_fg).child(description))
         .into_any_element()
 }

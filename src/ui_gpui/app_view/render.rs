@@ -83,7 +83,7 @@ impl PdfbullView {
                                     cx.notify();
                                 })),
                         )
-                        .child(div().w_px().h(px(12.0)).bg(border))
+                        .child(div().w_px().h_3().bg(border))
                         .child(div().text_xs().text_color(muted_fg).child(page_size_name(
                             self.viewport.page_width,
                             self.viewport.page_height,
@@ -132,6 +132,7 @@ impl PdfbullView {
                         // page count grows from 9 to 10; clickable to jump to any page.
                         .child(
                             Button::new("btn-status-goto-page")
+                                .min_w_24()
                                 .label(SharedString::from(format!(
                                     "Page {} of {}",
                                     current + 1,
@@ -153,7 +154,7 @@ impl PdfbullView {
                                 .tooltip("Next page")
                                 .on_click(next_click),
                         )
-                        .child(div().w_px().h(px(12.0)).bg(border))
+                        .child(div().w_px().h_3().bg(border))
                         .child(
                             Button::new("btn-status-zoom-out")
                                 .icon(IconName::Minus)
@@ -164,6 +165,7 @@ impl PdfbullView {
                         )
                         .child(
                             Button::new("btn-status-zoom-pct")
+                                .min_w_12()
                                 .label(SharedString::from(format!("{zoom_pct}%")))
                                 .ghost()
                                 .small()
@@ -204,7 +206,7 @@ impl PdfbullView {
                         // a reading-control, and the only other place it lived was
                         // one ribbon tab deep (View). Ghost + selected state so the
                         // three icons read as one mutually-exclusive choice.
-                        .child(div().w_px().h(px(12.0)).bg(border))
+                        .child(div().w_px().h_3().bg(border))
                         .child(
                             Button::new("btn-status-layout-continuous")
                                 .icon(IconName::GalleryVerticalEnd)
@@ -238,7 +240,7 @@ impl PdfbullView {
                                     this.set_layout_mode(PageLayoutMode::TwoPageSpread, cx);
                                 })),
                         )
-                        .child(div().w_px().h(px(12.0)).bg(border))
+                        .child(div().w_px().h_3().bg(border))
                         .child(
                             Button::new("btn-status-present")
                                 .icon(gpui_kit::assets::IconName::Presentation)
@@ -259,16 +261,18 @@ impl PdfbullView {
                                     this.toggle_fullscreen(window, cx);
                                 })),
                         )
-                        .child(div().w_px().h(px(12.0)).bg(border))
+                        .child(div().w_px().h_3().bg(border))
                     })
                     // Logs used to be a labelled header button; it is a
                     // diagnostic, not navigation, so it lives at the end of the
                     // status bar where diagnostics belong.
                     .child({
-                        let is_dark =
-                            matches!(self.dialogs.settings.theme, crate::models::AppTheme::Dark)
-                                || (self.dialogs.settings.theme == crate::models::AppTheme::System
-                                    && crate::platform::is_system_dark_mode());
+                        let is_dark = matches!(
+                            self.dialogs.settings.theme,
+                            crate::models::AppTheme::Dark | crate::models::AppTheme::Charcoal
+                        ) || (self.dialogs.settings.theme
+                            == crate::models::AppTheme::System
+                            && crate::platform::is_system_dark_mode());
                         Button::new("btn-status-theme")
                             .icon(if is_dark {
                                 IconName::Sun
@@ -278,10 +282,11 @@ impl PdfbullView {
                             .ghost()
                             .small()
                             .tooltip("Toggle light / dark theme")
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 let currently_dark = matches!(
                                     this.dialogs.settings.theme,
                                     crate::models::AppTheme::Dark
+                                        | crate::models::AppTheme::Charcoal
                                 ) || (this.dialogs.settings.theme
                                     == crate::models::AppTheme::System
                                     && crate::platform::is_system_dark_mode());
@@ -292,13 +297,12 @@ impl PdfbullView {
                                 };
                                 this.dialogs.settings.theme = next.clone();
                                 crate::storage::save_settings(&this.dialogs.settings);
-                                let mode = match next {
-                                    crate::models::AppTheme::Light => {
-                                        gpui_kit::component::ThemeMode::Light
-                                    }
-                                    _ => gpui_kit::component::ThemeMode::Dark,
-                                };
-                                gpui_kit::component::Theme::change(mode, None, cx);
+                                Self::apply_theme_and_scale(
+                                    &next,
+                                    this.dialogs.settings.ui_font_size,
+                                    Some(window),
+                                    cx,
+                                );
                                 cx.notify();
                             }))
                     })
@@ -469,7 +473,7 @@ impl PdfbullView {
                             .ghost()
                             .small()
                             .icon(gpui_kit::assets::IconName::Command)
-                            .label("Commands")
+                            .label("Commands…")
                             .tooltip("Search every command (Ctrl+K)")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_palette(window, cx);
@@ -481,9 +485,8 @@ impl PdfbullView {
                             .small()
                             .label("?")
                             .tooltip("Keyboard shortcuts (?)")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.dialogs.active = Some(ActiveDialog::Shortcuts);
-                                cx.notify();
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_dialog(ActiveDialog::Shortcuts, window, cx);
                             })),
                     )
                     .child(
@@ -492,9 +495,8 @@ impl PdfbullView {
                             .small()
                             .icon(IconName::Info)
                             .tooltip("About PDFbull (F1)")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.dialogs.active = Some(ActiveDialog::About);
-                                cx.notify();
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_dialog(ActiveDialog::About, window, cx);
                             })),
                     )
                     .child(
@@ -503,9 +505,8 @@ impl PdfbullView {
                             .small()
                             .icon(IconName::Settings)
                             .tooltip("Settings (Ctrl+,)")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.dialogs.active = Some(ActiveDialog::Settings);
-                                cx.notify();
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_dialog(ActiveDialog::Settings, window, cx);
                             })),
                     ),
             )
@@ -709,7 +710,7 @@ impl PdfbullView {
                         .tabs
                         .iter()
                         .enumerate()
-                        .filter(|(i, _)| *i != keep_idx)
+                        .filter(|(i, t)| *i != keep_idx && !self.tabs.is_pinned(t.id))
                         .map(|(_, t)| t.id)
                         .collect();
                     let dirty_count = self
@@ -717,25 +718,39 @@ impl PdfbullView {
                         .tabs
                         .iter()
                         .enumerate()
-                        .filter(|(i, t)| *i != keep_idx && t.is_modified)
+                        .filter(|(i, t)| {
+                            *i != keep_idx && !self.tabs.is_pinned(t.id) && t.is_modified
+                        })
                         .count();
                     self.close_tab_ids_with_prompt(target_ids, dirty_count, cx);
                 }
             }
             TabAction::CloseToRight(idx) => {
                 let keep = idx.saturating_add(1).min(self.tabs.tabs.len());
-                let target_ids: Vec<u64> = self.tabs.tabs[keep..].iter().map(|t| t.id).collect();
+                let target_ids: Vec<u64> = self.tabs.tabs[keep..]
+                    .iter()
+                    .filter(|t| !self.tabs.is_pinned(t.id))
+                    .map(|t| t.id)
+                    .collect();
                 let dirty_count = self.tabs.tabs[keep..]
                     .iter()
-                    .filter(|t| t.is_modified)
+                    .filter(|t| !self.tabs.is_pinned(t.id) && t.is_modified)
                     .count();
                 self.close_tab_ids_with_prompt(target_ids, dirty_count, cx);
+            }
+            TabAction::TogglePin(idx) => {
+                self.tabs.toggle_pin(idx);
             }
         }
         cx.notify();
     }
 
-    fn handle_welcome_action(&mut self, action: WelcomeAction, cx: &mut Context<Self>) {
+    fn handle_welcome_action(
+        &mut self,
+        action: WelcomeAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match action {
             WelcomeAction::NewFile => {
                 self.prompt_create_blank_document(cx);
@@ -757,13 +772,13 @@ impl PdfbullView {
                 self.prompt_merge_files(cx);
             }
             WelcomeAction::PageOrganizer => {
-                self.dialogs.active = Some(ActiveDialog::PageOrganizer);
+                self.open_dialog(ActiveDialog::PageOrganizer, window, cx);
             }
             WelcomeAction::DigitalSignatures => {
-                self.dialogs.active = Some(ActiveDialog::Signature);
+                self.open_dialog(ActiveDialog::Signature, window, cx);
             }
             WelcomeAction::Security => {
-                self.dialogs.active = Some(ActiveDialog::Security);
+                self.open_dialog(ActiveDialog::Security, window, cx);
             }
             WelcomeAction::OpenRecent(idx) => {
                 if let Some(entry) = self.welcome.recent_files.get(idx).cloned() {
@@ -776,19 +791,24 @@ impl PdfbullView {
                 self.status_message = Some("Cleared recent documents.".into());
             }
             WelcomeAction::Shortcuts => {
-                self.dialogs.active = Some(ActiveDialog::Shortcuts);
+                self.open_dialog(ActiveDialog::Shortcuts, window, cx);
             }
             WelcomeAction::Settings => {
-                self.dialogs.active = Some(ActiveDialog::Settings);
+                self.open_dialog(ActiveDialog::Settings, window, cx);
             }
             WelcomeAction::About => {
-                self.dialogs.active = Some(ActiveDialog::About);
+                self.open_dialog(ActiveDialog::About, window, cx);
             }
         }
         cx.notify();
     }
 
-    fn handle_dialog_action(&mut self, action: DialogAction, cx: &mut Context<Self>) {
+    fn handle_dialog_action(
+        &mut self,
+        action: DialogAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !matches!(
             action,
             DialogAction::SelectWatermark(_)
@@ -798,6 +818,7 @@ impl PdfbullView {
                 | DialogAction::ToggleSignatureVisible
                 | DialogAction::ToggleSignaturePades
                 | DialogAction::SetSettingsTheme(_)
+                | DialogAction::SetSettingsUiScale(_)
                 | DialogAction::SetSettingsZoom(_)
                 | DialogAction::SetSettingsQuality(_)
                 | DialogAction::SetSettingsCacheMemory(_)
@@ -808,7 +829,7 @@ impl PdfbullView {
                 | DialogAction::ResetSettings
                 | DialogAction::OpenGitHub
         ) {
-            self.dialogs.active = None;
+            self.close_dialog(window, cx);
         }
         match action {
             DialogAction::SelectWatermark(text) => {
@@ -924,8 +945,24 @@ impl PdfbullView {
             DialogAction::SetSettingsTheme(theme) => {
                 self.dialogs.settings.theme = theme.clone();
                 crate::storage::save_settings(&self.dialogs.settings);
-                gpui_kit::component::Theme::change(Self::theme_mode_for(&theme), None, cx);
-                this_status_msg(self, "Theme preference saved.");
+                Self::apply_theme_and_scale(
+                    &theme,
+                    self.dialogs.settings.ui_font_size,
+                    Some(window),
+                    cx,
+                );
+                self.status_message = Some("Theme preference saved.".into());
+            }
+            DialogAction::SetSettingsUiScale(size_px) => {
+                self.dialogs.settings.ui_font_size = size_px as f32;
+                crate::storage::save_settings(&self.dialogs.settings);
+                Self::apply_theme_and_scale(
+                    &self.dialogs.settings.theme,
+                    self.dialogs.settings.ui_font_size,
+                    Some(window),
+                    cx,
+                );
+                self.status_message = Some(format!("Interface scale set to {size_px}px."));
             }
             DialogAction::SetSettingsZoom(zoom_pct) => {
                 self.dialogs.settings.default_zoom = (zoom_pct as f32) / 100.0;
@@ -973,10 +1010,6 @@ impl PdfbullView {
         }
         cx.notify();
     }
-}
-
-fn this_status_msg(view: &mut PdfbullView, msg: &str) {
-    view.status_message = Some(msg.into());
 }
 
 impl Render for PdfbullView {
@@ -1103,6 +1136,19 @@ impl Render for PdfbullView {
                 canvas_pane = canvas_pane.child(self.render_selection_pill(cx));
             }
 
+            let primary_or_split = if let Some(split_idx) = self
+                .split_tab_index
+                .filter(|&i| i < self.tabs.tabs.len() && self.tabs.tabs.len() > 1)
+            {
+                let split_pane = self.render_split_pane(split_idx, cx);
+                gpui_kit::component::h_resizable("dual-pane-split")
+                    .child(gpui_kit::component::resizable_panel().child(canvas_pane))
+                    .child(gpui_kit::component::resizable_panel().child(split_pane))
+                    .into_any_element()
+            } else {
+                canvas_pane.into_any_element()
+            };
+
             if chrome && self.sidebar.is_open {
                 gpui_kit::component::h_resizable("workspace-split")
                     .child(
@@ -1111,7 +1157,7 @@ impl Render for PdfbullView {
                             .size_range(px(180.0)..px(520.0))
                             .child(sidebar),
                     )
-                    .child(gpui_kit::component::resizable_panel().child(canvas_pane))
+                    .child(gpui_kit::component::resizable_panel().child(primary_or_split))
                     .into_any_element()
             } else {
                 div()
@@ -1121,13 +1167,13 @@ impl Render for PdfbullView {
                     .w_full()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(canvas_pane)
+                    .child(primary_or_split)
                     .into_any_element()
             }
         } else {
             self.welcome
-                .render(cx, |this, action, _, cx| {
-                    this.handle_welcome_action(action, cx);
+                .render(cx, |this, action, window, cx| {
+                    this.handle_welcome_action(action, window, cx);
                 })
                 .into_any_element()
         };
@@ -1145,12 +1191,11 @@ impl Render for PdfbullView {
         // Dialog Overlay (if active)
         let dialog_overlay = self.dialogs.render_overlay(
             cx,
-            |this, _, cx| {
-                this.dialogs.active = None;
-                cx.notify();
+            |this, window, cx| {
+                this.close_dialog(window, cx);
             },
-            |this, action, _, cx| {
-                this.handle_dialog_action(action, cx);
+            |this, action, window, cx| {
+                this.handle_dialog_action(action, window, cx);
             },
         );
 
@@ -1168,6 +1213,9 @@ impl Render for PdfbullView {
             },
             |this, window, cx| this.close_palette(window, cx),
         );
+
+        let quick_look_overlay = self.render_quick_look_overlay(cx);
+        let drop_chooser_overlay = self.render_drop_chooser_overlay(cx);
 
         // Assemble Top-level View
         let is_selecting = self.viewport.is_selecting;
@@ -1213,16 +1261,19 @@ impl Render for PdfbullView {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 // The old `|| path.is_file()` disjunct made the extension test
                 // redundant, so dropping a PNG opened a permanent blank tab.
-                let mut opened = false;
+                let mut valid_pdfs = Vec::new();
                 for path in paths.paths() {
                     if !SidebarState::is_openable_pdf(path) {
                         tracing::warn!("Ignoring dropped non-PDF file: {}", path.display());
                         continue;
                     }
-                    this.open_pdf_path(&path.to_string_lossy(), None, cx);
-                    opened = true;
+                    valid_pdfs.push(path.clone());
                 }
-                if opened {
+                if valid_pdfs.len() == 1 {
+                    this.open_pdf_path(&valid_pdfs[0].to_string_lossy(), None, cx);
+                    cx.notify();
+                } else if valid_pdfs.len() >= 2 {
+                    this.pending_drop_paths = valid_pdfs;
                     cx.notify();
                 }
             }))
@@ -1268,5 +1319,411 @@ impl Render for PdfbullView {
             .children(dialog_overlay)
             .children(goto_overlay)
             .children(palette_overlay)
+            .children(quick_look_overlay)
+            .children(drop_chooser_overlay)
+    }
+}
+
+impl PdfbullView {
+    fn render_drop_chooser_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.pending_drop_paths.len() < 2 {
+            return None;
+        }
+        let count = self.pending_drop_paths.len();
+        let bg = cx.theme().background;
+        let border = cx.theme().border;
+        let fg = cx.theme().foreground;
+        let muted_fg = cx.theme().muted_foreground;
+
+        let panel = div()
+            .id("drop-chooser-panel")
+            .w(rems(26.0))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .rounded_xl()
+            .shadow_lg()
+            .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(fg)
+                    .child(format!("Open {count} PDF files?")),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child("Open each file in its own tab, or merge them into a single PDF."),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("btn-drop-cancel")
+                            .label("Cancel")
+                            .outline()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.pending_drop_paths.clear();
+                                this.focus_handle.focus(window, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("btn-drop-merge")
+                            .label("Merge into one PDF…")
+                            .outline()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let paths: Vec<String> = this
+                                    .pending_drop_paths
+                                    .drain(..)
+                                    .map(|p| p.to_string_lossy().to_string())
+                                    .collect();
+                                this.focus_handle.focus(window, cx);
+                                this.merge_pdf_paths(paths, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("btn-drop-open-all")
+                            .label(format!("Open all {count}"))
+                            .primary()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let paths: Vec<std::path::PathBuf> =
+                                    std::mem::take(&mut this.pending_drop_paths);
+                                for p in &paths {
+                                    this.open_pdf_path(&p.to_string_lossy(), None, cx);
+                                }
+                                this.focus_handle.focus(window, cx);
+                                cx.notify();
+                            })),
+                    ),
+            );
+
+        Some(
+            div()
+                .id("drop-chooser-backdrop")
+                .absolute()
+                .inset_0()
+                .size_full()
+                .bg(bg.opacity(0.75))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.pending_drop_paths.clear();
+                    this.focus_handle.focus(window, cx);
+                    cx.notify();
+                }))
+                .child(panel)
+                .into_any_element(),
+        )
+    }
+
+    fn render_split_pane(&self, split_idx: usize, cx: &mut Context<Self>) -> AnyElement {
+        let bg = cx.theme().background;
+        let border = cx.theme().border;
+        let muted = cx.theme().muted;
+        let fg = cx.theme().foreground;
+        let muted_fg = cx.theme().muted_foreground;
+        let tab = &self.tabs.tabs[split_idx];
+        let tab_title = tab.title.clone();
+        let tab_doc_id = tab.doc_id;
+        let total_pages = tab_doc_id
+            .and_then(|id| self.doc_geometry.get(&id))
+            .map(|g| g.page_count)
+            .unwrap_or(1);
+        let split_page = self.split_page.min(total_pages.saturating_sub(1));
+        let tab_count = self.tabs.tabs.len();
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .bg(bg)
+            .border_l_1()
+            .border_color(border)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_3()
+                    .py_1p5()
+                    .bg(muted)
+                    .border_b_1()
+                    .border_color(border)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .flex_1()
+                            .child(
+                                Button::new("btn-split-prev-tab")
+                                    .icon(IconName::ChevronLeft)
+                                    .ghost()
+                                    .small()
+                                    .tooltip("Previous tab in split pane")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if tab_count > 1 {
+                                            this.split_tab_index = Some(
+                                                (split_idx + tab_count - 1) % tab_count,
+                                            );
+                                            this.split_page = 0;
+                                            cx.notify();
+                                        }
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .text_color(fg)
+                                    .truncate()
+                                    .child(tab_title),
+                            )
+                            .child(
+                                Button::new("btn-split-next-tab")
+                                    .icon(IconName::ChevronRight)
+                                    .ghost()
+                                    .small()
+                                    .tooltip("Next tab in split pane")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if tab_count > 1 {
+                                            this.split_tab_index = Some((split_idx + 1) % tab_count);
+                                            this.split_page = 0;
+                                            cx.notify();
+                                        }
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .flex_none()
+                            .child(
+                                Button::new("btn-split-prev-page")
+                                    .icon(IconName::ChevronLeft)
+                                    .ghost()
+                                    .small()
+                                    .disabled(split_page == 0)
+                                    .tooltip("Previous page")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.split_page = this.split_page.saturating_sub(1);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted_fg)
+                                    .child(format!("{} / {}", split_page + 1, total_pages)),
+                            )
+                            .child(
+                                Button::new("btn-split-next-page")
+                                    .icon(IconName::ChevronRight)
+                                    .ghost()
+                                    .small()
+                                    .disabled(split_page + 1 >= total_pages)
+                                    .tooltip("Next page")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.split_page + 1 < total_pages {
+                                            this.split_page += 1;
+                                            cx.notify();
+                                        }
+                                    })),
+                            )
+                            .child(
+                                Button::new("btn-split-focus-tab")
+                                    .label("Activate")
+                                    .ghost()
+                                    .small()
+                                    .tooltip("Switch main pane to this tab")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.handle_tab_action(TabAction::SelectTab(split_idx), cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("btn-split-close")
+                                    .icon(IconName::Close)
+                                    .ghost()
+                                    .small()
+                                    .tooltip("Close split view (Ctrl+\\)")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.split_tab_index = None;
+                                        this.reader.last_fit_size = (0.0, 0.0);
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .p_6()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .text_color(fg)
+                            .child(format!("Comparison Pane — Page {} of {}", split_page + 1, total_pages)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .child("Click Activate above to edit or scroll this document in the main viewport."),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_quick_look_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let page_idx = self.quick_look_page?;
+        let bg = cx.theme().background;
+        let border = cx.theme().border;
+        let fg = cx.theme().foreground;
+        let muted = cx.theme().muted;
+        let muted_fg = cx.theme().muted_foreground;
+        let total = self.viewport.total_pages.max(1);
+        let thumb = self.sidebar.thumbnails.get(&page_idx).cloned();
+
+        let panel = div()
+            .id("quick-look-panel")
+            .w(rems(32.0))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .rounded_xl()
+            .shadow_lg()
+            .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .text_color(fg)
+                            .child(format!("Quick Look — Page {} of {}", page_idx + 1, total)),
+                    )
+                    .child(
+                        Button::new("btn-quick-look-close-x")
+                            .icon(IconName::Close)
+                            .ghost()
+                            .small()
+                            .tooltip("Close (Esc)")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.quick_look_page = None;
+                                this.focus_handle.focus(window, cx);
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .min_h(rems(20.0))
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(border)
+                    .bg(muted)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p_3()
+                    .child(if let Some(img_src) = thumb {
+                        img(img_src)
+                            .max_h(rems(26.0))
+                            .max_w_full()
+                            .into_any_element()
+                    } else {
+                        div()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .child("Rendering page preview…")
+                            .into_any_element()
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("btn-quick-look-close")
+                            .label("Close")
+                            .outline()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.quick_look_page = None;
+                                this.focus_handle.focus(window, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("btn-quick-look-jump")
+                            .label("Jump to page")
+                            .primary()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.quick_look_page = None;
+                                this.viewport.scroll_to_page(page_idx);
+                                this.render_needed_pages(cx);
+                                this.focus_handle.focus(window, cx);
+                                cx.notify();
+                            })),
+                    ),
+            );
+
+        Some(
+            div()
+                .id("quick-look-backdrop")
+                .absolute()
+                .inset_0()
+                .size_full()
+                .bg(bg.opacity(0.75))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.quick_look_page = None;
+                    this.focus_handle.focus(window, cx);
+                    cx.notify();
+                }))
+                .child(panel)
+                .into_any_element(),
+        )
     }
 }

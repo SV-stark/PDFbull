@@ -831,7 +831,7 @@ impl PdfbullView {
                                 .unwrap_or_else(|| "document.pdf".into());
                             t.is_modified = false;
                         }
-                        view.status_message = Some("Exported PDF successfully.".into());
+                        view.status_message = Some("Exported PDF.".into());
                     }
                     Some(Err(e)) => {
                         view.status_message = Some(format!("Export error: {e}"));
@@ -1052,7 +1052,7 @@ impl PdfbullView {
         let parent_dir = path.parent().map(|p| p.to_path_buf());
         let cmd_tx = self.engine.cmd_tx.clone();
         let wh = self.window_handle;
-        self.status_message = Some("Choose destination for decrypted PDF...".into());
+        self.status_message = Some("Choose destination for decrypted PDF…".into());
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -1667,7 +1667,7 @@ impl PdfbullView {
             });
         })
         .detach();
-        self.status_message = Some(format!("Rotating by {} degrees...", angle));
+        self.status_message = Some(format!("Rotating by {} degrees…", angle));
         cx.notify();
     }
 
@@ -1748,7 +1748,6 @@ impl PdfbullView {
     }
 
     pub fn prompt_merge_files(&mut self, cx: &mut Context<Self>) {
-        let cmd_tx = self.engine.cmd_tx.clone();
         let wh = self.window_handle;
         cx.spawn(async move |this, cx| {
             let files = parent_file_dialog(
@@ -1763,14 +1762,26 @@ impl PdfbullView {
             let Some(files) = files else {
                 return;
             };
-            if files.len() < 2 {
-                let _ = this.update(cx, |view, cx| {
-                    view.status_message =
-                        Some("Please select at least 2 PDF files to merge.".into());
-                    cx.notify();
-                });
-                return;
-            }
+            let input_paths: Vec<String> = files
+                .into_iter()
+                .map(|f| f.path().to_string_lossy().to_string())
+                .collect();
+            let _ = this.update(cx, |view, cx| {
+                view.merge_pdf_paths(input_paths, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub fn merge_pdf_paths(&mut self, input_paths: Vec<String>, cx: &mut Context<Self>) {
+        if input_paths.len() < 2 {
+            self.status_message = Some("Please select at least 2 PDF files to merge.".into());
+            cx.notify();
+            return;
+        }
+        let cmd_tx = self.engine.cmd_tx.clone();
+        let wh = self.window_handle;
+        cx.spawn(async move |this, cx| {
             let save_file = parent_file_dialog(
                 rfd::AsyncFileDialog::new()
                     .add_filter("PDF files (*.pdf)", &["pdf"])
@@ -1785,10 +1796,6 @@ impl PdfbullView {
                 return;
             };
             let out_path = save_file.path().to_string_lossy().to_string();
-            let input_paths: Vec<String> = files
-                .into_iter()
-                .map(|f| f.path().to_string_lossy().to_string())
-                .collect();
 
             let (tx, rx) = tokio::sync::oneshot::channel();
             if let Err(e) = cmd_tx
@@ -2105,8 +2112,7 @@ impl PdfbullView {
             let _ = this.update(cx, |view, cx| {
                 match result {
                     Ok(()) => {
-                        view.status_message =
-                            Some(format!("Exported to {out_for_status} successfully."));
+                        view.status_message = Some(format!("Exported to {out_for_status}."));
                     }
                     Err(e) => {
                         tracing::error!("Failed writing {out_for_status}: {e}");

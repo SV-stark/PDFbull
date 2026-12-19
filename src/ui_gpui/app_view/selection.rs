@@ -639,7 +639,7 @@ impl PdfbullView {
                 if let Some(input) = this.dialogs.note_input.clone() {
                     input.update(cx, |s, cx| s.set_value(initial, window, cx));
                 }
-                this.dialogs.active = Some(ActiveDialog::NoteContent);
+                this.open_dialog(ActiveDialog::NoteContent, window, cx);
             }
             this.viewport.selection_start = None;
             this.viewport.selection_end = None;

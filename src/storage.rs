@@ -162,6 +162,8 @@ pub fn load_settings() -> AppSettings {
                     settings.theme = match theme {
                         "Light" => AppTheme::Light,
                         "Dark" => AppTheme::Dark,
+                        "Sepia" => AppTheme::Sepia,
+                        "Charcoal" => AppTheme::Charcoal,
                         _ => AppTheme::System,
                     };
                 }

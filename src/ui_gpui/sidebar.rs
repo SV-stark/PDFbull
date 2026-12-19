@@ -134,6 +134,7 @@ pub enum SidebarAction {
     ToggleOpen,
     SelectMode(SidebarMode),
     SelectPage(usize),
+    QuickLookPage(usize),
     SearchQuery(String),
     ExecuteSearch,
     ClearSearch,
@@ -524,6 +525,21 @@ impl SidebarState {
                                     .text_color(muted_fg)
                                     .child(format!("Page {}", page_idx + 1))
                             })
+                            .child(
+                                div().absolute().top_1().right_1().child(
+                                    Button::new(SharedString::from(format!(
+                                        "thumb-quicklook-{page_idx}"
+                                    )))
+                                    .icon(gpui_kit::assets::IconName::Expand)
+                                    .ghost()
+                                    .xsmall()
+                                    .tooltip("Quick Look page")
+                                    .on_click(cx.listener(move |v, _, w, cx| {
+                                        cx.stop_propagation();
+                                        on_action(v, SidebarAction::QuickLookPage(page_idx), w, cx);
+                                    })),
+                                ),
+                            )
                             .child(
                                 // Absolutely positioned, so the page number
                                 // cannot contribute to the card's height. It

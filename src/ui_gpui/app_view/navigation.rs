@@ -388,11 +388,14 @@ impl PdfbullView {
                 self.rendering_pages.clear();
                 self.render_needed_pages(cx);
             }
+            RibbonAction::ToggleSplitView => {
+                self.toggle_split_view(cx);
+            }
             RibbonAction::SelectTool(tool) => {
                 self.ribbon.active_tool = tool;
                 self.viewport.highlight_color = match tool {
                     super::ribbon::AnnotationTool::Highlight => {
-                        Some(hsla(50.0 / 360.0, 1.0, 0.5, 0.45))
+                        Some(cx.theme().warning.opacity(0.45))
                     }
                     _ => None,
                 };
@@ -408,16 +411,16 @@ impl PdfbullView {
                 self.viewport.highlight_color = Some(rgba.into());
             }
             RibbonAction::Watermark => {
-                self.dialogs.active = Some(ActiveDialog::Watermark);
+                self.open_dialog(ActiveDialog::Watermark, window, cx);
             }
             RibbonAction::HeaderFooter => {
-                self.dialogs.active = Some(ActiveDialog::HeaderFooter);
+                self.open_dialog(ActiveDialog::HeaderFooter, window, cx);
             }
             RibbonAction::FormFields => {
                 self.list_form_fields(cx);
             }
             RibbonAction::DigitalSignatures => {
-                self.dialogs.active = Some(ActiveDialog::Signature);
+                self.open_dialog(ActiveDialog::Signature, window, cx);
             }
             RibbonAction::Merge => {
                 self.prompt_merge_files(cx);
@@ -429,7 +432,7 @@ impl PdfbullView {
                 self.save_as_active_document(cx);
             }
             RibbonAction::Encrypt => {
-                self.dialogs.active = Some(ActiveDialog::Security);
+                self.open_dialog(ActiveDialog::Security, window, cx);
             }
             RibbonAction::ApplyRedactions => {
                 self.apply_redactions(cx);
@@ -444,7 +447,7 @@ impl PdfbullView {
                 self.prompt_ocr_page(cx);
             }
             RibbonAction::PageOrganizer => {
-                self.dialogs.active = Some(ActiveDialog::PageOrganizer);
+                self.open_dialog(ActiveDialog::PageOrganizer, window, cx);
             }
             RibbonAction::Properties => {
                 self.open_properties_dialog(window, cx);
@@ -471,10 +474,10 @@ impl PdfbullView {
                 self.extract_tables_active_page(cx);
             }
             RibbonAction::Settings => {
-                self.dialogs.active = Some(ActiveDialog::Settings);
+                self.open_dialog(ActiveDialog::Settings, window, cx);
             }
             RibbonAction::About => {
-                self.dialogs.active = Some(ActiveDialog::About);
+                self.open_dialog(ActiveDialog::About, window, cx);
             }
             RibbonAction::ApplyImageStamp => {
                 self.prompt_apply_image_stamp(cx);
@@ -833,6 +836,59 @@ impl PdfbullView {
         cx.notify();
     }
 
+    /// Open a modal dialog and move keyboard focus into it so the dialog's
+    /// focus trap owns Tab navigation from the first frame.
+    pub(super) fn open_dialog(
+        &mut self,
+        dialog: ActiveDialog,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let primary_input = match &dialog {
+            ActiveDialog::Password => self.dialogs.password_input_state.clone(),
+            ActiveDialog::HeaderFooter => self.dialogs.header_input.clone(),
+            ActiveDialog::Properties => self.dialogs.metadata_inputs[0].clone(),
+            ActiveDialog::NoteContent => self.dialogs.note_input.clone(),
+            ActiveDialog::Security => self.dialogs.user_password_input.clone(),
+            _ => None,
+        };
+        self.dialogs.active = Some(dialog);
+        if let Some(input) = primary_input {
+            input.update(cx, |s, cx| s.focus(window, cx));
+        } else if let Some(fh) = self.dialogs.focus_handle.as_ref() {
+            fh.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Toggle side-by-side comparison pane against another open tab.
+    pub(super) fn toggle_split_view(&mut self, cx: &mut Context<Self>) {
+        if self.split_tab_index.is_some() {
+            self.split_tab_index = None;
+            self.reader.last_fit_size = (0.0, 0.0);
+            cx.notify();
+            return;
+        }
+        if self.tabs.tabs.len() < 2 {
+            self.status_message = Some("Open at least two documents to use Split view.".into());
+            cx.notify();
+            return;
+        }
+        let next = (self.tabs.active_tab_index + 1) % self.tabs.tabs.len();
+        self.split_tab_index = Some(next);
+        self.split_page = 0;
+        self.reader.last_fit_size = (0.0, 0.0);
+        cx.notify();
+    }
+
+    /// Dismiss the active modal dialog and restore keyboard focus to the main
+    /// document workspace.
+    pub(super) fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dialogs.active = None;
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
     pub(super) fn commit_goto(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.reader.goto_open {
             return;
@@ -1036,10 +1092,25 @@ impl PdfbullView {
             }
             return;
         }
+        if !self.pending_drop_paths.is_empty() {
+            if key == "escape" {
+                self.pending_drop_paths.clear();
+                self.focus_handle.focus(window, cx);
+                cx.notify();
+            }
+            return;
+        }
+        if self.quick_look_page.is_some() {
+            if key == "escape" {
+                self.quick_look_page = None;
+                self.focus_handle.focus(window, cx);
+                cx.notify();
+            }
+            return;
+        }
         if self.dialogs.active.is_some() {
             if key == "escape" {
-                self.dialogs.active = None;
-                cx.notify();
+                self.close_dialog(window, cx);
             }
             return;
         }
@@ -1082,6 +1153,7 @@ impl PdfbullView {
                 ("-" | "_", true) => Some(ReaderCommand::RotateLeft),
                 ("=" | "+", false) => Some(ReaderCommand::ZoomIn),
                 ("-", false) => Some(ReaderCommand::ZoomOut),
+                ("\\", false) => Some(ReaderCommand::Ribbon(RibbonAction::ToggleSplitView)),
                 (",", _) => Some(ReaderCommand::Ribbon(RibbonAction::Settings)),
                 _ => None,
             }
@@ -1096,9 +1168,12 @@ impl PdfbullView {
                 "f5" => Some(ReaderCommand::Presentation),
                 "f11" => Some(ReaderCommand::Fullscreen),
                 "f12" => Some(ReaderCommand::ToggleSidebar),
+                "f3" => {
+                    self.step_find_match(if shift { -1 } else { 1 }, cx);
+                    return;
+                }
                 "f1" => {
-                    self.dialogs.active = Some(ActiveDialog::About);
-                    cx.notify();
+                    self.open_dialog(ActiveDialog::About, window, cx);
                     return;
                 }
                 _ => None,
@@ -1158,8 +1233,23 @@ impl PdfbullView {
                     AnnotationTool::Text,
                 ))),
                 "?" => {
-                    self.dialogs.active = Some(ActiveDialog::Shortcuts);
-                    cx.notify();
+                    self.open_dialog(ActiveDialog::Shortcuts, window, cx);
+                    return;
+                }
+                "[" | "]" => {
+                    let cur = self.viewport.current_page;
+                    let mut pages: Vec<usize> =
+                        self.viewport.annotations.iter().map(|a| a.page).collect();
+                    pages.sort_unstable();
+                    pages.dedup();
+                    let target = if key == "]" {
+                        pages.iter().copied().find(|&p| p > cur)
+                    } else {
+                        pages.iter().rev().copied().find(|&p| p < cur)
+                    };
+                    if let Some(p) = target {
+                        self.go_to_page(p, true, cx);
+                    }
                     return;
                 }
                 _ => None,
@@ -1245,6 +1335,14 @@ impl PdfbullView {
                 self.viewport.scroll_to_page(page_idx);
                 self.render_needed_pages(cx);
             }
+            SidebarAction::QuickLookPage(page_idx) => {
+                if let Some(doc_id) = self.active_doc_id
+                    && !self.sidebar.thumbnails.contains_key(&page_idx)
+                {
+                    self.request_thumbnail(doc_id, page_idx, cx);
+                }
+                self.quick_look_page = Some(page_idx);
+            }
             SidebarAction::SearchQuery(q) => {
                 self.sidebar.search_query = q.clone();
                 if let Some(input) = self.sidebar.search_input.clone() {
@@ -1280,6 +1378,7 @@ impl PdfbullView {
                         tab.redo_stack.clear();
                         tab.is_modified = true;
                     }
+                    self.status_message = Some("Annotation deleted. Press Ctrl+Z to undo.".into());
                 }
             }
             SidebarAction::SelectBookmark(page) => {

@@ -67,6 +67,7 @@ pub enum DialogAction {
     SignDocument,
     // Settings & Preferences actions
     SetSettingsTheme(crate::models::AppTheme),
+    SetSettingsUiScale(u32),
     SetSettingsZoom(u32),
     SetSettingsQuality(crate::pdf_engine::RenderQuality),
     SetSettingsCacheMemory(usize),
@@ -374,6 +375,13 @@ impl DialogsState {
                     .map(|s| (s.read(cx).value().end() * 100.0).round() as u32)
                     .unwrap_or(35);
 
+                let opacity_alpha = (opacity_pct as f32 / 100.0).clamp(0.05, 1.0);
+                let preview_label = if cur_watermark.is_empty() {
+                    "CONFIDENTIAL".to_string()
+                } else {
+                    cur_watermark.clone()
+                };
+
                 div()
                     .flex()
                     .flex_col()
@@ -400,6 +408,33 @@ impl DialogsState {
                                 .child(Slider::new(slider)),
                         )
                     })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_xs().text_color(muted_fg).child("Live preview:"))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h_20()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(border)
+                                    .bg(muted)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .overflow_hidden()
+                                    .child(
+                                        div()
+                                            .text_xl()
+                                            .font_bold()
+                                            .text_color(fg.opacity(opacity_alpha))
+                                            .child(preview_label),
+                                    ),
+                            ),
+                    )
                     .into_any_element()
             }
 
@@ -1037,6 +1072,7 @@ impl DialogsState {
             ActiveDialog::Settings => {
                 let settings = &self.settings;
                 let cur_theme = settings.theme.clone();
+                let cur_ui_scale = settings.ui_font_size.round() as u32;
                 let cur_zoom = (settings.default_zoom * 100.0).round() as u32;
                 let cur_quality = settings.render_quality;
                 let cur_cache = settings.max_cache_memory;
@@ -1058,6 +1094,12 @@ impl DialogsState {
                                     (crate::models::AppTheme::System, "System", IconName::Monitor),
                                     (crate::models::AppTheme::Light, "Light", IconName::Sun),
                                     (crate::models::AppTheme::Dark, "Dark", IconName::Moon),
+                                    (crate::models::AppTheme::Sepia, "Sepia", IconName::BookOpen),
+                                    (
+                                        crate::models::AppTheme::Charcoal,
+                                        "Charcoal",
+                                        IconName::Moon,
+                                    ),
                                 ];
                                 let mut chips = Vec::new();
                                 for (th, label, icon) in theme_options {
@@ -1085,11 +1127,52 @@ impl DialogsState {
                                             }),
                                     );
                                 }
-                                div().flex().flex_row().gap_2().children(chips)
+                                div().flex().flex_row().flex_wrap().gap_2().children(chips)
                             })
-                            .keywords(["theme", "dark", "light", "system"]),
+                            .keywords(["theme", "dark", "light", "sepia", "charcoal", "system"]),
                         ),
                     )
+                    .group(SettingGroup::new().title("Interface Scale").item({
+                        let vw_scale = vw.clone();
+                        SettingItem::render(move |_, _, _| {
+                            let mut chips = Vec::new();
+                            for (size_px, label) in [
+                                (13, "Compact (13px)"),
+                                (14, "Default (14px)"),
+                                (16, "Large (16px)"),
+                                (18, "Extra Large (18px)"),
+                            ] {
+                                let is_sel = cur_ui_scale == size_px;
+                                let vw_btn = vw_scale.clone();
+                                chips.push(
+                                    Button::new(format!("setting-ui-scale-{}", size_px))
+                                        .label(label)
+                                        .small()
+                                        .when(is_sel, |b| b.primary())
+                                        .when(!is_sel, |b| b.ghost())
+                                        .on_click(move |_, w, app| {
+                                            let _ = vw_btn.update(app, |v, cx| {
+                                                on_action(
+                                                    v,
+                                                    DialogAction::SetSettingsUiScale(size_px),
+                                                    w,
+                                                    cx,
+                                                )
+                                            });
+                                        }),
+                                );
+                            }
+                            div().flex().flex_row().flex_wrap().gap_2().children(chips)
+                        })
+                        .keywords([
+                            "ui",
+                            "scale",
+                            "font",
+                            "size",
+                            "zoom",
+                            "accessibility",
+                        ])
+                    }))
                     .group(SettingGroup::new().title("Default Startup Zoom").item({
                         let vw_zoom = vw.clone();
                         SettingItem::render(move |_, _, _| {

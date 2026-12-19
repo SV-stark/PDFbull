@@ -92,6 +92,7 @@ impl LogConsoleState {
 
     pub fn render<V: Render + 'static>(
         &self,
+        window: &Window,
         cx: &mut Context<V>,
         on_action: impl Fn(&mut V, LogAction, &mut Window, &mut Context<V>) + 'static + Copy,
     ) -> Option<AnyElement> {
@@ -115,8 +116,9 @@ impl LogConsoleState {
                 .cloned()
                 .collect(),
         );
+        let row_h = window.rem_size() * 1.25;
         let item_sizes = std::rc::Rc::new(vec![
-            gpui_kit::size(px(1600.0), px(18.0));
+            gpui_kit::size(px(1600.0), row_h);
             filtered_entries.len()
         ]);
         let entries_for_list = filtered_entries.clone();
@@ -135,7 +137,7 @@ impl LogConsoleState {
                         };
                         div()
                             .id(SharedString::from(format!("log-entry-{}", seq)))
-                            .h(px(18.0))
+                            .h(row_h)
                             .text_xs()
                             .text_color(color)
                             .whitespace_nowrap()

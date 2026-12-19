@@ -259,7 +259,7 @@ pdfbull comic.cbz -fullscreen      # start in full screen
 ## 📦 Installation & Development
 
 ### Release Builds
-Download the latest binaries from the [Releases Page](https://github.com/SV-stark/PDFbull/releases). The current release tag is **`v0.22.2`**.
+Download the latest binaries from the [Releases Page](https://github.com/SV-stark/PDFbull/releases). The current release tag is **`v0.23.0`**.
 
 ### Building from Source
 
