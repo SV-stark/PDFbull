@@ -78,6 +78,31 @@ fn join_selected_text_items_preserves_word_boundaries_for_word_spans() {
 }
 
 #[test]
+fn join_selected_text_items_inserts_space_for_tight_proportional_word_gap() {
+    // Regression: proportional fonts often use ~0.18*height space widths, which
+    // were previously below the 0.25*height threshold and collapsed together.
+    let items = vec![
+        TextItem {
+            text: "Hello".into(),
+            x: 10.0,
+            y: 20.0,
+            width: 30.0,
+            height: 12.0,
+            quad: None,
+        },
+        TextItem {
+            text: "World".into(),
+            x: 42.2, // gap = 2.2pt = 0.183 * 12pt
+            y: 20.0,
+            width: 32.0,
+            height: 12.0,
+            quad: None,
+        },
+    ];
+    assert_eq!(join_selected_text_items(&items), "Hello World");
+}
+
+#[test]
 fn join_selected_text_items_splits_lines_on_baseline_change() {
     let items = vec![
         TextItem {

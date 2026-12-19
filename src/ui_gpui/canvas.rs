@@ -183,7 +183,7 @@ pub fn join_selected_text_items(items: &[crate::models::TextItem]) -> String {
         for item in line {
             if let Some(px) = prev_end_x {
                 let gap = item.x - px;
-                let needs_space = gap > item.height * 0.25
+                let needs_space = gap > item.height * 0.18
                     && !combined.ends_with(char::is_whitespace)
                     && !item.text.starts_with(char::is_whitespace);
                 if needs_space {
@@ -264,7 +264,7 @@ pub fn select_word_at_point_in_items(
             return false;
         }
         let gap = right.x - (left.x + left.width);
-        gap <= right.height * 0.25
+        gap <= right.height * 0.18
     };
 
     let mut left_idx = item_idx;
@@ -1442,7 +1442,7 @@ impl DocumentViewport {
 
         let selection_overlay = canvas(
             move |bounds, _, _| bounds,
-            move |paint_bounds, card_bounds, window, cx| {
+            move |paint_bounds, card_bounds, window, _| {
                 // Record the actual window origin of this page card for
                 // coordinate mapping. Skip the write when it hasn't moved —
                 // this runs in the paint phase for every visible card, every
@@ -1454,8 +1454,9 @@ impl DocumentViewport {
                     origins.insert(page_idx, paint_bounds.origin);
                 }
 
-                // 0. Paint search matches on this page
-                let search_fill = cx.theme().warning.opacity(0.45);
+                // 0. Paint search matches on this page (PDF paper is white raster
+                // content, so use an explicit light yellow highlight).
+                let search_fill = hsla(48.0 / 360.0, 1.0, 0.55, 0.45);
                 for (mx, my, mw, mh) in page_search_matches.iter() {
                     let (mx, my, mw, mh) = overlay_rect_in_rotated_space(
                         *mx,
@@ -1841,10 +1842,13 @@ impl DocumentViewport {
                     };
                     let clipped = sel_bounds.intersect(&card_bounds);
 
-                    let word_fill = hl_color.unwrap_or_else(|| cx.theme().primary.opacity(0.35));
+                    // PDF paper is white raster content regardless of app theme, so
+                    // use a crisp light blue selection tint that always stays visible.
+                    let word_fill =
+                        hl_color.unwrap_or_else(|| hsla(212.0 / 360.0, 0.95, 0.62, 0.35));
                     let word_border = hl_color
                         .map(|c| c.opacity(0.8))
-                        .unwrap_or_else(|| cx.theme().primary.opacity(0.65));
+                        .unwrap_or_else(|| hsla(212.0 / 360.0, 0.90, 0.48, 0.65));
 
                     let mut matched_any_text = false;
 

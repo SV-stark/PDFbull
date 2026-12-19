@@ -395,7 +395,7 @@ impl PdfbullView {
                 self.ribbon.active_tool = tool;
                 self.viewport.highlight_color = match tool {
                     super::ribbon::AnnotationTool::Highlight => {
-                        Some(cx.theme().warning.opacity(0.45))
+                        Some(hsla(50.0 / 360.0, 1.0, 0.5, 0.45))
                     }
                     _ => None,
                 };
